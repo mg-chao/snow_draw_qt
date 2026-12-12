@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pack": "snow-draw-engine-qt",
+  "pack": "snow-draw-qt",
   "cppNamespace": "snow::draw_engine::icons",
   "headerInclude": "icons/draw_engine_icons.h",
-  "source": "snow_draw_engine_qt project-owned static SVG assets",
+  "source": "snow_draw_qt project-owned static SVG assets",
   "entries": [
     {
       "variant": "cursor",

@@ -6,8 +6,8 @@ Build benchmarks only with the Release performance preset:
 
 ```powershell
 cmake --build --preset build-windows-msvc-performance --target snow-canvas-angle-benchmark snow-canvas-distance-benchmark
-& build/windows-msvc-performance/snow_draw_engine_qt/Release/snow-canvas-angle-benchmark.exe 100 3 10000 > build/angle-final.csv
-& build/windows-msvc-performance/snow_draw_engine_qt/Release/snow-canvas-distance-benchmark.exe 100 3 > build/distance-final.csv
+& build/windows-msvc-performance/snow_draw_qt/Release/snow-canvas-angle-benchmark.exe 100 3 10000 > build/angle-final.csv
+& build/windows-msvc-performance/snow_draw_qt/Release/snow-canvas-distance-benchmark.exe 100 3 > build/distance-final.csv
 ```
 
 The angle arguments are measured iterations, independent repeats, and maximum existing
@@ -230,7 +230,7 @@ Reproduce the native macOS check with the Release performance preset:
 
 ```sh
 cmake --build --preset build-snow-shot-macos-arm64-performance --target snow-canvas-angle-benchmark
-build/snow-shot-macos-arm64-performance/snow_draw_engine_qt/snow-canvas-angle-benchmark 100 3 1000 > build/angle-arc-macos.csv
+build/snow-shot-macos-arm64-performance/snow_draw_qt/snow-canvas-angle-benchmark 100 3 1000 > build/angle-arc-macos.csv
 ```
 
 All 90 rows completed with assertions enabled on an Apple M4 running macOS 27.0.1

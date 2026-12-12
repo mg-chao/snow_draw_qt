@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-#ifndef SNOW_DRAW_ENGINE_QT_SNOW_CANVAS_OVERLAY_STYLE_H
-#define SNOW_DRAW_ENGINE_QT_SNOW_CANVAS_OVERLAY_STYLE_H
+#ifndef SNOW_DRAW_QT_SNOW_CANVAS_OVERLAY_STYLE_H
+#define SNOW_DRAW_QT_SNOW_CANVAS_OVERLAY_STYLE_H
 
 #include <QPen>
 #include <QPainter>
@@ -95,4 +95,4 @@ inline void snowCanvasApplySelectionDashStyle(QPen& pen) {
     pen.setDashPattern({5.0, 3.0});
 }
 
-#endif // SNOW_DRAW_ENGINE_QT_SNOW_CANVAS_OVERLAY_STYLE_H
+#endif // SNOW_DRAW_QT_SNOW_CANVAS_OVERLAY_STYLE_H

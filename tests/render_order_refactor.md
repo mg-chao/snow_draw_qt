@@ -63,7 +63,7 @@ Related commands:
 cmake --build --preset build-windows-msvc-performance --target snow-scene-order-benchmark_build snow-canvas-filter-benchmark
 # Run snow-scene-order-benchmark.exe, or snow-canvas-filter-benchmark.exe with:
 # --scenario <exact-scenario> --warmup 3 --iterations 20 --csv <path>
-cargo test --manifest-path snow_draw_engine_qt/Cargo.toml -p snow-draw-engine-scene -p snow-draw-engine-model -p snow-draw-engine-document -p snow-draw-engine-c
-cargo test --manifest-path snow_draw_engine_qt/Cargo.toml -p snow-draw-engine auto_filter
+cargo test --manifest-path snow-draw-engine/Cargo.toml -p snow-draw-engine-scene -p snow-draw-engine-model -p snow-draw-engine-document -p snow-draw-engine-c
+cargo test --manifest-path snow-draw-engine/Cargo.toml -p snow-draw-engine auto_filter
 ctest --preset test-windows-msvc-debug -R "^snow-canvas-(filter-render|retained-filter-paint|spotlight-render|arrow-text|serial-number-drag|duplicate-drag|smart-erase|custom-renderer|text-draft|document-reset)-tests$" --output-on-failure
 ```

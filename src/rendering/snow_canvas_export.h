@@ -1,8 +1,8 @@
 #pragma once
 
 #include "snow_draw_engine.h"
-#include "snow_draw_engine_qt/snow_canvas_export_types.h"
-#include "snow_draw_engine_qt/snow_canvas_smart_erase.h"
+#include "snow_draw_qt/snow_canvas_export_types.h"
+#include "snow_draw_qt/snow_canvas_smart_erase.h"
 
 #include <QImage>
 #include <QList>

@@ -7,8 +7,8 @@
 #include "snow_canvas_renderer.h"
 #include "snow_canvas_viewport.h"
 #include "snow_canvas_widget_selection_hit_testing.h"
-#include "snow_draw_engine_qt/snow_canvas_custom_renderer.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 
 #include <QApplication>
 #include <QMouseEvent>

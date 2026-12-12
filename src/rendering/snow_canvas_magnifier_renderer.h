@@ -1,7 +1,7 @@
 #pragma once
 
 #include "snow_draw_engine.h"
-#include "snow_draw_engine_qt/snow_canvas_image_source_types.h"
+#include "snow_draw_qt/snow_canvas_image_source_types.h"
 
 #include <QList>
 #include <QPainterPath>

@@ -1,4 +1,4 @@
-#include "snow_draw_engine_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_custom_renderer.h"
 
 std::uint64_t SnowCanvasCustomRenderer::contentRevision() const {
     return 0;

@@ -1,4 +1,4 @@
-#include "snow_draw_engine_qt/snow_canvas_snapping.h"
+#include "snow_draw_qt/snow_canvas_snapping.h"
 #include "snow_canvas_renderer.h"
 #include "snow_canvas_type_conversions.h"
 #include <QGuiApplication>

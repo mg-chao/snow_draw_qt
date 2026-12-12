@@ -1,4 +1,4 @@
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 #include "snow_canvas_reference_scene.h"
 
 #include "snow_canvas_pen_mask_atlas.h"

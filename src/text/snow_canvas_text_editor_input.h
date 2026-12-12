@@ -1,7 +1,7 @@
 #pragma once
 
 #include "snow_canvas_text_draft.h"
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 
 #include <QTextCursor>
 #include <Qt>

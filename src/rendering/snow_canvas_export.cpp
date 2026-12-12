@@ -1,6 +1,6 @@
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 #include "snow_canvas_smart_erase.h"
-#include "snow_draw_engine_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_custom_renderer.h"
 #include "snow_canvas_export.h"
 
 #include "snow_canvas_display_cache.h"

@@ -1,16 +1,16 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(snow_draw_engine_qt VERSION 0.1 LANGUAGES CXX)
+project(snow_draw_qt VERSION 0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
     add_compile_options(/Zc:__cplusplus /permissive-)
 endif()
-option(SNOW_DRAW_ENGINE_QT_BUILD_DEMO "Build the Snow Draw Engine Qt demo executable." ON)
-option(SNOW_DRAW_ENGINE_QT_BUILD_TESTS "Build the Snow Draw Engine Qt test executables." ON)
-option(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS "Build opt-in Snow Draw Engine Qt benchmarks." OFF)
-option(SNOW_DRAW_ENGINE_QT_STRICT_COMPILE "Treat Snow Draw Engine Qt warnings as errors." ON)
+option(SNOW_DRAW_QT_BUILD_DEMO "Build the Snow Draw Qt demo executable." ON)
+option(SNOW_DRAW_QT_BUILD_TESTS "Build the Snow Draw Qt test executables." ON)
+option(SNOW_DRAW_QT_BUILD_BENCHMARKS "Build opt-in Snow Draw Qt benchmarks." OFF)
+option(SNOW_DRAW_QT_STRICT_COMPILE "Treat Snow Draw Qt warnings as errors." ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake")
 include(RustStaticLibrary)
@@ -19,7 +19,7 @@ include(ProjectWarnings)
 include(SnowPixelBuffer)
 include(SnowQtOffscreenTest)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/SnowCanvasQtSources.cmake")
-if(SNOW_DRAW_ENGINE_QT_STRICT_COMPILE)
+if(SNOW_DRAW_QT_STRICT_COMPILE)
     snow_enable_strict_warnings()
 endif()
 snow_enable_clang_tidy()
@@ -36,34 +36,43 @@ include(SnowQtOffscreenTest)
 qt_standard_project_setup()
 
 if(NOT TARGET adqt::icons)
-    set(SNOW_DRAW_ENGINE_ADQT_DIR
+    set(SNOW_DRAW_QT_ADQT_DIR
         "${CMAKE_CURRENT_SOURCE_DIR}/../ant_design_qt"
         CACHE PATH "Path to the ant_design_qt repository")
-    if(NOT EXISTS "${SNOW_DRAW_ENGINE_ADQT_DIR}/CMakeLists.txt")
-        message(FATAL_ERROR "Unable to locate ant_design_qt relative to this project. Set SNOW_DRAW_ENGINE_ADQT_DIR for an external checkout.")
+    if(NOT EXISTS "${SNOW_DRAW_QT_ADQT_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "Unable to locate ant_design_qt relative to this project. Set SNOW_DRAW_QT_ADQT_DIR for an external checkout.")
     endif()
-    add_subdirectory("${SNOW_DRAW_ENGINE_ADQT_DIR}"
+    add_subdirectory("${SNOW_DRAW_QT_ADQT_DIR}"
                      "${CMAKE_CURRENT_BINARY_DIR}/ant_design_qt")
+endif()
+
+set(SNOW_DRAW_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../snow-draw-engine"
+    CACHE PATH "Path to the snow-draw-engine workspace")
+set(_snow_draw_c_include "${SNOW_DRAW_ENGINE_DIR}/crates/snow-draw-engine-c/include")
+if(NOT EXISTS "${SNOW_DRAW_ENGINE_DIR}/Cargo.toml" OR
+   NOT EXISTS "${_snow_draw_c_include}/snow_draw_engine.h")
+    message(FATAL_ERROR
+        "Place snow-draw-engine next to snow_draw_qt or set SNOW_DRAW_ENGINE_DIR.")
 endif()
 
 if(NOT TARGET snow_draw_engine_c)
     snow_add_rust_static_library(snow_draw_engine_c
         PACKAGE snow-draw-engine-c
-        MANIFEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}"
+        MANIFEST_DIR "${SNOW_DRAW_ENGINE_DIR}"
         OUTPUT_NAME snow_draw_engine_c
         STRIP_MSVC_DIRECTIVES
     )
 endif()
 target_include_directories(snow_draw_engine_c INTERFACE
-    "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
+    "${_snow_draw_c_include}")
 
 add_library(snow_canvas_image STATIC
     src/rendering/snow_canvas_image.cpp
-    include/snow_draw_engine_qt/snow_canvas_image.h)
+    include/snow_draw_qt/snow_canvas_image.h)
 target_include_directories(snow_canvas_image PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(snow_canvas_image PUBLIC Qt6::Gui $<BUILD_INTERFACE:snow_pixel_buffer>)
 
-qt_add_library(snow_draw_engine_qt_canvas STATIC
+qt_add_library(snow_draw_qt STATIC
     ${SNOW_CANVAS_QT_SOURCES}
     src/icons/draw_engine_icons.cpp
     src/icons/draw_engine_icons.h
@@ -74,15 +83,15 @@ snow_configure_avx2_sources(
     src/rendering/snow_canvas_filter_avx2.cpp
     src/rendering/snow_canvas_pen_mask_avx2.cpp)
 
-target_include_directories(snow_draw_engine_qt_canvas
+target_include_directories(snow_draw_qt
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
 )
 
-target_link_libraries(snow_draw_engine_qt_canvas
+target_link_libraries(snow_draw_qt
     PUBLIC
         Qt6::Widgets
         $<BUILD_INTERFACE:snow_pixel_buffer>
@@ -96,7 +105,7 @@ target_link_libraries(snow_draw_engine_qt_canvas
         snow_draw_engine_c
 )
 if(WIN32)
-    target_link_libraries(snow_draw_engine_qt_canvas PRIVATE
+    target_link_libraries(snow_draw_qt PRIVATE
         advapi32
         bcrypt
         ntdll
@@ -105,7 +114,7 @@ if(WIN32)
         ws2_32
     )
 endif()
-target_precompile_headers(snow_draw_engine_qt_canvas PRIVATE
+target_precompile_headers(snow_draw_qt PRIVATE
     <algorithm>
     <memory>
     <optional>
@@ -118,18 +127,18 @@ target_precompile_headers(snow_draw_engine_qt_canvas PRIVATE
     <QtGui/QPainter>
     <QtWidgets/QWidget>
 )
-snow_enable_unity_build(snow_draw_engine_qt_canvas)
+snow_enable_unity_build(snow_draw_qt)
 
-if(SNOW_DRAW_ENGINE_QT_BUILD_DEMO)
+if(SNOW_DRAW_QT_BUILD_DEMO)
     add_subdirectory(qt-demo)
 endif()
 
-if(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS)
+if(SNOW_DRAW_QT_BUILD_BENCHMARKS)
     add_executable(snow-canvas-magnifier-benchmark tests/snow_canvas_magnifier_benchmark.cpp)
     target_include_directories(snow-canvas-magnifier-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-magnifier-benchmark PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-magnifier-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-magnifier-benchmark)
     add_executable(snow-canvas-image-memory-benchmark
         tests/snow_canvas_image_memory_benchmark.cpp)
@@ -140,58 +149,58 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS)
     add_executable(snow-canvas-eraser-benchmark tests/snow_canvas_eraser_benchmark.cpp)
     target_include_directories(snow-canvas-eraser-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-eraser-benchmark PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-eraser-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-eraser-benchmark)
     add_executable(snow-canvas-reference-scene-benchmark
         tests/snow_canvas_reference_scene_benchmark.cpp
     )
     target_include_directories(snow-canvas-reference-scene-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-reference-scene-benchmark PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-reference-scene-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-reference-scene-benchmark)
 
     add_executable(snow-canvas-stroke-filter-benchmark tests/snow_canvas_stroke_filter_benchmark.cpp)
-    target_link_libraries(snow-canvas-stroke-filter-benchmark PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-stroke-filter-benchmark PRIVATE snow_draw_qt)
 
     add_executable(snow-canvas-speech-bubble-benchmark tests/snow_canvas_speech_bubble_benchmark.cpp)
     target_include_directories(snow-canvas-speech-bubble-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-speech-bubble-benchmark PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-speech-bubble-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-speech-bubble-benchmark)
 
     add_executable(snow-canvas-outlined-text-benchmark tests/snow_canvas_outlined_text_benchmark.cpp)
     target_include_directories(snow-canvas-outlined-text-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-outlined-text-benchmark PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-outlined-text-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-outlined-text-benchmark)
 
     add_executable(snow-canvas-arrow-text-benchmark tests/snow_canvas_arrow_text_benchmark.cpp)
-    target_link_libraries(snow-canvas-arrow-text-benchmark PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-arrow-text-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-arrow-text-benchmark)
 
     add_executable(snow-canvas-distance-benchmark tests/snow_canvas_distance_benchmark.cpp)
-    target_link_libraries(snow-canvas-distance-benchmark PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-distance-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-distance-benchmark)
 
     add_executable(snow-canvas-bracket-benchmark tests/snow_canvas_bracket_benchmark.cpp)
     target_include_directories(snow-canvas-bracket-benchmark PRIVATE
-        src/rendering crates/snow-draw-engine-c/include)
-    target_link_libraries(snow-canvas-bracket-benchmark PRIVATE snow_draw_engine_qt_canvas)
+        src/rendering "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-bracket-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-bracket-benchmark)
 
     add_executable(snow-canvas-angle-benchmark tests/snow_canvas_angle_benchmark.cpp)
-    target_link_libraries(snow-canvas-angle-benchmark PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-angle-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-angle-benchmark)
 
     snow_add_rust_executable(snow-scene-order-benchmark
         PACKAGE snow-draw-engine-scene
-        MANIFEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}"
+        MANIFEST_DIR "${SNOW_DRAW_ENGINE_DIR}"
         OUTPUT_NAME snow-scene-order-benchmark
     )
     add_executable(snow-canvas-smart-erase-benchmark
@@ -199,11 +208,11 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS)
     target_include_directories(snow-canvas-smart-erase-benchmark PRIVATE
         include
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../test-support"
     )
     target_link_libraries(snow-canvas-smart-erase-benchmark PRIVATE
-        snow_draw_engine_qt_canvas opencv_core opencv_imgproc
+        snow_draw_qt opencv_core opencv_imgproc
     )
     if(WIN32)
         target_link_libraries(snow-canvas-smart-erase-benchmark PRIVATE psapi)
@@ -213,18 +222,18 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS)
     )
     target_include_directories(snow-canvas-rectangle-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-rectangle-benchmark PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
 
     add_executable(snow-canvas-stroke-rendering-benchmark
         tests/snow_canvas_stroke_rendering_benchmark.cpp)
     target_include_directories(snow-canvas-stroke-rendering-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-stroke-rendering-benchmark PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-stroke-rendering-benchmark PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-stroke-rendering-benchmark)
 
     add_executable(snow-canvas-filter-benchmark
@@ -232,11 +241,11 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS)
     )
     target_include_directories(snow-canvas-filter-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../test-support"
     )
     target_link_libraries(snow-canvas-filter-benchmark PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
     if(WIN32)
         target_link_libraries(snow-canvas-filter-benchmark PRIVATE psapi)
@@ -248,18 +257,18 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS)
     )
     target_include_directories(snow-canvas-pen-filter-pipeline-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-pen-filter-pipeline-benchmark PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
 
     add_executable(snow-canvas-pressure-brush-benchmark
         tests/snow_canvas_pressure_brush_benchmark.cpp)
     target_include_directories(snow-canvas-pressure-brush-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-pressure-brush-benchmark PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-pressure-brush-benchmark PRIVATE snow_draw_qt)
     target_compile_definitions(snow-canvas-pressure-brush-benchmark PRIVATE
         $<$<NOT:$<CONFIG:Release>>:SNOW_PRESSURE_BENCHMARK_NOT_RELEASE>)
     if(WIN32)
@@ -272,10 +281,10 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS)
     )
     target_include_directories(snow-canvas-watermark-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-watermark-benchmark PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
 
     add_executable(snow-canvas-spotlight-benchmark
@@ -283,18 +292,18 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS)
     )
     target_include_directories(snow-canvas-spotlight-benchmark PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-spotlight-benchmark PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
 endif()
 
-if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
+if(SNOW_DRAW_QT_BUILD_TESTS)
     enable_testing()
     add_executable(snow-canvas-abi-layout-tests tests/snow_canvas_abi_layout_tests.cpp)
     target_include_directories(snow-canvas-abi-layout-tests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
+        "${_snow_draw_c_include}")
     set_target_properties(snow-canvas-abi-layout-tests PROPERTIES
         AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     add_test(NAME snow-canvas-abi-layout-tests COMMAND snow-canvas-abi-layout-tests)
@@ -303,16 +312,16 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-snapping-tests tests/snow_canvas_snapping_tests.cpp)
     target_include_directories(snow-canvas-snapping-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-snapping-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-snapping-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-snapping-tests)
     add_test(NAME snow-canvas-snapping-tests COMMAND snow-canvas-snapping-tests -platform offscreen)
     set_tests_properties(snow-canvas-snapping-tests PROPERTIES LABELS "unit" TIMEOUT 60)
     add_executable(snow-canvas-pressure-mask-tests tests/snow_canvas_pressure_mask_tests.cpp)
     target_include_directories(snow-canvas-pressure-mask-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-pressure-mask-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-pressure-mask-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-pressure-mask-tests)
     add_test(NAME snow-canvas-pressure-mask-tests COMMAND snow-canvas-pressure-mask-tests)
     snow_shot_offscreen_qpa_environment(_snow_canvas_pressure_mask_qpa_environment)
@@ -330,7 +339,7 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
         target_include_directories(snow-canvas-pressure-mask-startup-tests PRIVATE
             ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
             "${CMAKE_CURRENT_SOURCE_DIR}/../test-support"
-            "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
+            "${_snow_draw_c_include}")
         target_link_libraries(snow-canvas-pressure-mask-startup-tests PRIVATE Qt6::Widgets)
         add_test(NAME snow-canvas-pressure-mask-startup-tests
             COMMAND snow-canvas-pressure-mask-startup-tests)
@@ -343,8 +352,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
         target_include_directories(snow-canvas-watermark-startup-tests PRIVATE
             ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
             "${CMAKE_CURRENT_SOURCE_DIR}/../test-support"
-            "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-        target_link_libraries(snow-canvas-watermark-startup-tests PRIVATE snow_draw_engine_qt_canvas)
+            "${_snow_draw_c_include}")
+        target_link_libraries(snow-canvas-watermark-startup-tests PRIVATE snow_draw_qt)
         add_test(NAME snow-canvas-watermark-startup-tests COMMAND snow-canvas-watermark-startup-tests)
         set_tests_properties(snow-canvas-watermark-startup-tests PROPERTIES
             LABELS "unit;windows" TIMEOUT 30
@@ -354,8 +363,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
         tests/snow_canvas_pressure_brush_render_tests.cpp)
     target_include_directories(snow-canvas-pressure-brush-render-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-pressure-brush-render-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-pressure-brush-render-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-pressure-brush-render-tests)
     add_test(NAME snow-canvas-pressure-brush-render-tests
         COMMAND snow-canvas-pressure-brush-render-tests -platform offscreen)
@@ -367,8 +376,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-tablet-input-tests tests/snow_canvas_tablet_input_tests.cpp)
     target_include_directories(snow-canvas-tablet-input-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-tablet-input-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-tablet-input-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-tablet-input-tests)
     add_test(NAME snow-canvas-tablet-input-tests COMMAND snow-canvas-tablet-input-tests)
     snow_shot_offscreen_qpa_environment(_snow_canvas_tablet_qpa_environment)
@@ -379,8 +388,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-lifetime-tests tests/snow_canvas_lifetime_tests.cpp)
     target_include_directories(snow-canvas-lifetime-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-lifetime-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-lifetime-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-lifetime-tests)
     add_test(NAME snow-canvas-lifetime-tests COMMAND snow-canvas-lifetime-tests)
     snow_shot_offscreen_qpa_environment(_snow_canvas_lifetime_qpa_environment)
@@ -391,8 +400,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-rounded-diamond-tests tests/snow_canvas_rounded_diamond_tests.cpp)
     target_include_directories(snow-canvas-rounded-diamond-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-rounded-diamond-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-rounded-diamond-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-rounded-diamond-tests)
     add_test(NAME snow-canvas-rounded-diamond-tests COMMAND snow-canvas-rounded-diamond-tests)
     snow_shot_offscreen_qpa_environment(_snow_canvas_diamond_qpa_environment)
@@ -403,9 +412,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-magnifier-render-tests tests/snow_canvas_magnifier_render_tests.cpp)
     target_include_directories(snow-canvas-magnifier-render-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
+        "${_snow_draw_c_include}")
     target_link_libraries(snow-canvas-magnifier-render-tests PRIVATE
-        snow_draw_engine_qt_canvas snow_test_cli_guard_qt)
+        snow_draw_qt snow_test_cli_guard_qt)
     snow_shot_import_offscreen_platform(snow-canvas-magnifier-render-tests)
     add_test(NAME snow-canvas-magnifier-render-tests COMMAND snow-canvas-magnifier-render-tests)
     add_test(NAME snow-canvas-magnifier-sampling-tests
@@ -423,7 +432,7 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-magnifier-interaction-tests
         tests/snow_canvas_magnifier_interaction_tests.cpp)
     target_link_libraries(snow-canvas-magnifier-interaction-tests PRIVATE
-        snow_draw_engine_qt_canvas snow_test_cli_guard_qt)
+        snow_draw_qt snow_test_cli_guard_qt)
     snow_shot_import_offscreen_platform(snow-canvas-magnifier-interaction-tests)
     add_test(NAME snow-canvas-magnifier-interaction-tests
         COMMAND snow-canvas-magnifier-interaction-tests)
@@ -440,15 +449,15 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     snow_link_test_cli_guard(qt)
 
     add_executable(snow-canvas-path-geometry-tests tests/snow_canvas_path_geometry_tests.cpp)
-    target_link_libraries(snow-canvas-path-geometry-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-path-geometry-tests PRIVATE snow_draw_qt)
     add_test(NAME snow-canvas-path-geometry-tests COMMAND snow-canvas-path-geometry-tests)
     set_tests_properties(snow-canvas-path-geometry-tests PROPERTIES LABELS "unit" TIMEOUT 30)
 
     add_executable(snow-canvas-stroke-rendering-tests tests/snow_canvas_stroke_rendering_tests.cpp)
     target_include_directories(snow-canvas-stroke-rendering-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-stroke-rendering-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-stroke-rendering-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-stroke-rendering-tests)
     add_test(NAME snow-canvas-stroke-rendering-tests
         COMMAND snow-canvas-stroke-rendering-tests -platform offscreen)
@@ -458,9 +467,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-fill-render-tests tests/snow_canvas_fill_render_tests.cpp)
     target_include_directories(snow-canvas-fill-render-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-fill-render-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-fill-render-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-fill-render-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-fill-render-tests COMMAND snow-canvas-fill-render-tests)
     set_tests_properties(snow-canvas-fill-render-tests PROPERTIES
@@ -469,7 +478,7 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     )
 
     add_executable(snow-canvas-automatic-selection-tests tests/snow_canvas_automatic_selection_tests.cpp)
-    target_link_libraries(snow-canvas-automatic-selection-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-automatic-selection-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-automatic-selection-tests)
     add_test(NAME snow-canvas-automatic-selection-tests COMMAND snow-canvas-automatic-selection-tests -platform offscreen)
     set_tests_properties(snow-canvas-automatic-selection-tests PROPERTIES LABELS "unit" TIMEOUT 60)
@@ -478,7 +487,7 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     set_tests_properties(snow-canvas-text-dismiss-tests PROPERTIES LABELS "unit" TIMEOUT 60)
 
     add_executable(snow-canvas-quick-selection-tests tests/snow_canvas_quick_selection_tests.cpp)
-    target_link_libraries(snow-canvas-quick-selection-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-quick-selection-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-quick-selection-tests)
     add_test(NAME snow-canvas-quick-selection-tests COMMAND snow-canvas-quick-selection-tests -platform offscreen)
     set_tests_properties(snow-canvas-quick-selection-tests PROPERTIES LABELS "unit" TIMEOUT 60)
@@ -489,10 +498,10 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     target_include_directories(snow-canvas-text-draft-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
         "${CMAKE_CURRENT_SOURCE_DIR}/qt-demo"
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-text-draft-tests PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
     qt_import_plugins(snow-canvas-text-draft-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-text-draft-tests COMMAND snow-canvas-text-draft-tests)
@@ -533,8 +542,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-outlined-text-tests tests/snow_canvas_outlined_text_tests.cpp)
     target_include_directories(snow-canvas-outlined-text-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-outlined-text-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-outlined-text-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-outlined-text-tests)
     add_test(NAME snow-canvas-outlined-text-tests COMMAND snow-canvas-outlined-text-tests -platform offscreen)
     set_tests_properties(snow-canvas-outlined-text-tests PROPERTIES LABELS unit TIMEOUT 60
@@ -549,9 +558,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-text-emphasis-tests tests/snow_canvas_text_emphasis_tests.cpp)
     target_include_directories(snow-canvas-text-emphasis-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-text-emphasis-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-text-emphasis-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-text-emphasis-tests)
     add_test(NAME snow-canvas-text-emphasis-tests COMMAND snow-canvas-text-emphasis-tests -platform offscreen)
     set_tests_properties(snow-canvas-text-emphasis-tests PROPERTIES LABELS "unit" TIMEOUT 60)
@@ -559,9 +568,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-text-overlay-tests tests/snow_canvas_text_overlay_tests.cpp)
     target_include_directories(snow-canvas-text-overlay-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-text-overlay-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-text-overlay-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-text-overlay-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-text-overlay-tests COMMAND snow-canvas-text-overlay-tests)
     set_tests_properties(snow-canvas-text-overlay-tests PROPERTIES
@@ -572,9 +581,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-speech-bubble-tests tests/snow_canvas_speech_bubble_tests.cpp)
     target_include_directories(snow-canvas-speech-bubble-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-speech-bubble-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-speech-bubble-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-speech-bubble-tests)
     add_test(NAME snow-canvas-speech-bubble-tests COMMAND snow-canvas-speech-bubble-tests -platform offscreen)
     set_tests_properties(snow-canvas-speech-bubble-tests PROPERTIES LABELS "unit" TIMEOUT 90)
@@ -582,9 +591,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-arrow-text-tests tests/snow_canvas_arrow_text_tests.cpp)
     target_include_directories(snow-canvas-arrow-text-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-arrow-text-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-arrow-text-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-arrow-text-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-arrow-text-tests COMMAND snow-canvas-arrow-text-tests)
     add_test(NAME snow-canvas-arrow-control-hover-tests
@@ -605,9 +614,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-angle-tests tests/snow_canvas_angle_tests.cpp)
     target_include_directories(snow-canvas-angle-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-angle-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-angle-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-angle-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-angle-tests COMMAND snow-canvas-angle-tests)
     set_tests_properties(snow-canvas-angle-tests PROPERTIES
@@ -618,9 +627,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-bracket-tests tests/snow_canvas_bracket_tests.cpp)
     target_include_directories(snow-canvas-bracket-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-bracket-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-bracket-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-bracket-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-bracket-tests COMMAND snow-canvas-bracket-tests)
     set_tests_properties(snow-canvas-bracket-tests PROPERTIES
@@ -631,9 +640,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-distance-tests tests/snow_canvas_distance_tests.cpp)
     target_include_directories(snow-canvas-distance-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-distance-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-distance-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-distance-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-distance-tests COMMAND snow-canvas-distance-tests)
     set_tests_properties(snow-canvas-distance-tests PROPERTIES
@@ -644,9 +653,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-shape-text-tests tests/snow_canvas_shape_text_tests.cpp)
     target_include_directories(snow-canvas-shape-text-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-shape-text-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-shape-text-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-shape-text-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-shape-text-tests COMMAND snow-canvas-shape-text-tests)
     add_test(NAME snow-canvas-shape-text-delete-tests
@@ -660,8 +669,8 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-serial-number-cursor-tests tests/snow_canvas_serial_number_cursor_tests.cpp)
     target_include_directories(snow-canvas-serial-number-cursor-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
-    target_link_libraries(snow-canvas-serial-number-cursor-tests PRIVATE snow_draw_engine_qt_canvas)
+        "${_snow_draw_c_include}")
+    target_link_libraries(snow-canvas-serial-number-cursor-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-serial-number-cursor-tests)
     add_test(NAME snow-canvas-serial-number-cursor-tests
         COMMAND snow-canvas-serial-number-cursor-tests -platform offscreen)
@@ -670,9 +679,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-serial-number-drag-tests tests/snow_canvas_serial_number_drag_tests.cpp)
     target_include_directories(snow-canvas-serial-number-drag-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-serial-number-drag-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-serial-number-drag-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-serial-number-drag-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-serial-number-drag-tests COMMAND snow-canvas-serial-number-drag-tests)
     set_tests_properties(snow-canvas-serial-number-drag-tests PROPERTIES
@@ -683,9 +692,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-duplicate-drag-tests tests/snow_canvas_duplicate_drag_tests.cpp)
     target_include_directories(snow-canvas-duplicate-drag-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-duplicate-drag-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-duplicate-drag-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-duplicate-drag-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-duplicate-drag-tests COMMAND snow-canvas-duplicate-drag-tests)
     set_tests_properties(snow-canvas-duplicate-drag-tests PROPERTIES
@@ -696,9 +705,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-align-tests tests/snow_canvas_align_tests.cpp)
     target_include_directories(snow-canvas-align-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-align-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-align-tests PRIVATE snow_draw_qt)
     qt_import_plugins(snow-canvas-align-tests INCLUDE Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME snow-canvas-align-tests COMMAND snow-canvas-align-tests)
     set_tests_properties(snow-canvas-align-tests PROPERTIES
@@ -711,10 +720,10 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     )
     target_include_directories(snow-canvas-custom-renderer-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-custom-renderer-tests PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
         adqt::icons
         adqt::theme
         Qt6::Svg
@@ -799,10 +808,10 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     )
     target_include_directories(snow-canvas-state-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-state-tests PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
     add_test(NAME snow-canvas-state-tests COMMAND snow-canvas-state-tests)
     add_test(NAME snow-canvas-stroke-rendering-state-tests
@@ -839,10 +848,10 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-smart-erase-tests tests/snow_canvas_smart_erase_tests.cpp)
     target_include_directories(snow-canvas-smart-erase-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-smart-erase-tests PRIVATE
-        snow_draw_engine_qt_canvas snow_canvas_image opencv_core opencv_imgproc)
+        snow_draw_qt snow_canvas_image opencv_core opencv_imgproc)
     snow_shot_import_offscreen_platform(snow-canvas-smart-erase-tests)
     add_test(NAME snow-canvas-smart-erase-tests COMMAND snow-canvas-smart-erase-tests)
     set_tests_properties(snow-canvas-smart-erase-tests PROPERTIES TIMEOUT 90 LABELS unit
@@ -853,9 +862,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
         tests/snow_canvas_smart_erase_quality_tests.cpp)
     target_include_directories(snow-canvas-smart-erase-quality-tests PRIVATE
         include ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include")
+        "${_snow_draw_c_include}")
     target_link_libraries(snow-canvas-smart-erase-quality-tests PRIVATE
-        snow_draw_engine_qt_canvas)
+        snow_draw_qt)
     add_test(NAME snow-canvas-smart-erase-quality-tests COMMAND snow-canvas-smart-erase-quality-tests)
     set_tests_properties(snow-canvas-smart-erase-quality-tests PROPERTIES TIMEOUT 180 LABELS unit
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:opencv_core>")
@@ -863,9 +872,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-reference-scene-tests tests/snow_canvas_reference_scene_tests.cpp)
     target_include_directories(snow-canvas-reference-scene-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-reference-scene-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-reference-scene-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-reference-scene-tests)
     add_test(NAME snow-canvas-reference-scene-tests COMMAND snow-canvas-reference-scene-tests)
     set_tests_properties(snow-canvas-reference-scene-tests PROPERTIES
@@ -876,9 +885,9 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     add_executable(snow-canvas-eraser-render-tests tests/snow_canvas_eraser_render_tests.cpp)
     target_include_directories(snow-canvas-eraser-render-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
-    target_link_libraries(snow-canvas-eraser-render-tests PRIVATE snow_draw_engine_qt_canvas)
+    target_link_libraries(snow-canvas-eraser-render-tests PRIVATE snow_draw_qt)
     snow_shot_import_offscreen_platform(snow-canvas-eraser-render-tests)
     add_test(NAME snow-canvas-eraser-render-tests COMMAND snow-canvas-eraser-render-tests)
     snow_shot_offscreen_qpa_environment(_snow_canvas_eraser_qpa_environment)
@@ -892,11 +901,11 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     )
     target_include_directories(snow-canvas-filter-render-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-filter-render-tests PRIVATE
         snow_pixel_buffer snow_canvas_image
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
     snow_shot_import_offscreen_platform(snow-canvas-filter-render-tests)
     add_test(NAME snow-canvas-filter-render-tests COMMAND snow-canvas-filter-render-tests)
@@ -930,10 +939,10 @@ if(SNOW_DRAW_ENGINE_QT_BUILD_TESTS)
     )
     target_include_directories(snow-canvas-spotlight-render-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/snow-draw-engine-c/include"
+        "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-spotlight-render-tests PRIVATE
-        snow_draw_engine_qt_canvas
+        snow_draw_qt
     )
     snow_shot_import_offscreen_platform(snow-canvas-spotlight-render-tests)
     add_test(

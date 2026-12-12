@@ -19,7 +19,7 @@ Use a Release performance preset and run only the related targets:
 ```powershell
 cmake --build --preset build-windows-msvc-performance --target snow-canvas-eraser-benchmark snow-canvas-filter-benchmark
 $env:QT_QPA_PLATFORM = 'offscreen'
-build/windows-msvc-performance/snow_draw_engine_qt/Release/snow-canvas-eraser-benchmark.exe --iterations 100
+build/windows-msvc-performance/snow_draw_qt/Release/snow-canvas-eraser-benchmark.exe --iterations 100
 ```
 
 The eraser benchmark also accepts `--scenario rectangle|brush|append|dirty64`. It warms

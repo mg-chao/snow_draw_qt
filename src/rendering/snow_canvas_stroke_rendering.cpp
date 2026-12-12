@@ -3,7 +3,7 @@
 #include "snow_canvas_display_item.h"
 #include "snow_canvas_render_geometry.h"
 #include "snow_canvas_type_conversions.h"
-#include "snow_draw_engine_qt/snow_canvas_path_geometry.h"
+#include "snow_draw_qt/snow_canvas_path_geometry.h"
 
 #include <QLineF>
 #include <QPainterPathStroker>

@@ -80,7 +80,7 @@ Set-SnowBuildEnvironment -Preset windows-msvc-performance | Out-Null
 cmake --preset windows-msvc-performance -DVCPKG_MANIFEST_INSTALL=OFF -DSNOW_APPS_BUILD_SNOW_SHOT=OFF
 cmake --build --preset build-windows-msvc-performance --target snow-canvas-filter-benchmark snow-canvas-filter-render-tests
 $env:QT_QPA_PLATFORM = 'offscreen'
-$benchmark = './build/windows-msvc-performance/snow_draw_engine_qt/Release/snow-canvas-filter-benchmark.exe'
+$benchmark = './build/windows-msvc-performance/snow_draw_qt/Release/snow-canvas-filter-benchmark.exe'
 & $benchmark --scenario kernel_emboss_one_thread_1920x1080 --warmup 20 --iterations 200 --csv ./build/windows-msvc-performance/emboss.csv
 & $benchmark --scenario renderer_full_emboss_1080p --warmup 20 --iterations 200
 ctest --preset test-windows-msvc-performance -R '^snow-canvas-(filter-render|retained-filter-paint)-tests$'

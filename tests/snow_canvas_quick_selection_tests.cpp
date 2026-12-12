@@ -1,5 +1,5 @@
 #include "../../test-support/canvas_quick_selection_test_support.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 
 #include <QContextMenuEvent>
 #include <QJsonArray>

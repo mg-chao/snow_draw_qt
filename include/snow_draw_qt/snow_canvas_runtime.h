@@ -12,9 +12,9 @@
 #include <memory>
 #include <functional>
 
-#include "snow_draw_engine_qt/snow_canvas_export_types.h"
-#include "snow_draw_engine_qt/snow_canvas_smart_erase.h"
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_export_types.h"
+#include "snow_draw_qt/snow_canvas_smart_erase.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 
 namespace snow_canvas_runtime {
 struct Access;

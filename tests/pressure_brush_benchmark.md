@@ -5,7 +5,7 @@ with `-platform offscreen`. The target rejects other build configurations.
 
 ```sh
 cmake --build --preset build-snow-shot-macos-arm64-performance --target snow-canvas-pressure-brush-benchmark
-build/snow-shot-macos-arm64-performance/snow_draw_engine_qt/snow-canvas-pressure-brush-benchmark -platform offscreen
+build/snow-shot-macos-arm64-performance/snow_draw_qt/snow-canvas-pressure-brush-benchmark -platform offscreen
 ```
 
 The default run compares regular and pressure brushes at 512, 4096, and 16000 initial samples on a

@@ -8,8 +8,8 @@
 #include "snow_canvas_runtime_access.h"
 #include "snow_canvas_viewport.h"
 #include "snow_canvas_ffi_handles.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 
 #include <QApplication>
 #include <QFont>

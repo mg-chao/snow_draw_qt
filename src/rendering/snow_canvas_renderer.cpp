@@ -1,5 +1,5 @@
-#include "snow_draw_engine_qt/snow_canvas_image.h"
-#include "snow_draw_engine_qt/snow_canvas_overlay_style.h"
+#include "snow_draw_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_overlay_style.h"
 #include "snow_canvas_smart_erase.h"
 #include "snow_canvas_renderer.h"
 #include "snow_canvas_spotlight_renderer.h"
@@ -19,7 +19,7 @@
 #include "snow_canvas_text_render.h"
 #include "snow_canvas_text_paint_cache.h"
 #include "snow_canvas_filter_tile_cache.h"
-#include "snow_draw_engine_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_custom_renderer.h"
 
 #include <QBrush>
 #include <QFont>

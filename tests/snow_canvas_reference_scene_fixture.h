@@ -1,9 +1,9 @@
 #pragma once
 
 #include "snow_canvas_renderer.h"
-#include "snow_draw_engine_qt/snow_canvas_custom_renderer.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 
 #include <QApplication>
 #include <QImage>

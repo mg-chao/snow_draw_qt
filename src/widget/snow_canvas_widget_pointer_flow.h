@@ -1,6 +1,6 @@
 #pragma once
 
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 #include "snow_canvas_widget_selection_hit_testing.h"
 
 #include <Qt>

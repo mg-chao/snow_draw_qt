@@ -9,11 +9,11 @@ not for comparing different computers. The executable writes versioned benchmark
 Configure and build an optimized executable from a Visual Studio x64 developer shell:
 
 ```powershell
-cmake -S snow_draw_engine_qt -B snow_draw_engine_qt/build-perf `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_DEMO=OFF `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_TESTS=ON `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS=ON
-cmake --build snow_draw_engine_qt/build-perf --config Release `
+cmake -S snow_draw_qt -B snow_draw_qt/build-perf `
+  -DSNOW_DRAW_QT_BUILD_DEMO=OFF `
+  -DSNOW_DRAW_QT_BUILD_TESTS=ON `
+  -DSNOW_DRAW_QT_BUILD_BENCHMARKS=ON
+cmake --build snow_draw_qt/build-perf --config Release `
   --target snow-canvas-watermark-benchmark snow-canvas-text-draft-tests
 ```
 
@@ -28,20 +28,20 @@ write the complete result set:
 
 ```powershell
 $env:QT_QPA_PLATFORM = 'offscreen'
-snow_draw_engine_qt/build-perf/Release/snow-canvas-watermark-benchmark.exe --list
-snow_draw_engine_qt/build-perf/Release/snow-canvas-watermark-benchmark.exe `
+snow_draw_qt/build-perf/Release/snow-canvas-watermark-benchmark.exe --list
+snow_draw_qt/build-perf/Release/snow-canvas-watermark-benchmark.exe `
   --scenario renderer_recolor_1920x1080 --iterations 300
-snow_draw_engine_qt/build-perf/Release/snow-canvas-watermark-benchmark.exe `
-  --suite all --csv snow_draw_engine_qt/build-perf/watermark-baseline.csv
+snow_draw_qt/build-perf/Release/snow-canvas-watermark-benchmark.exe `
+  --suite all --csv snow_draw_qt/build-perf/watermark-baseline.csv
 
-python snow_draw_engine_qt/scripts/compare_watermark_benchmarks.py `
-  snow_draw_engine_qt/build-perf/watermark-baseline.csv `
-  snow_draw_engine_qt/build-perf/watermark-candidate.csv
+python snow_draw_qt/scripts/compare_watermark_benchmarks.py `
+  snow_draw_qt/build-perf/watermark-baseline.csv `
+  snow_draw_qt/build-perf/watermark-candidate.csv
 
-python snow_draw_engine_qt/scripts/compare_watermark_benchmarks.py `
+python snow_draw_qt/scripts/compare_watermark_benchmarks.py `
   --enforce-timing-gates `
-  snow_draw_engine_qt/build-perf/watermark-baseline.csv `
-  snow_draw_engine_qt/build-perf/watermark-candidate.csv
+  snow_draw_qt/build-perf/watermark-baseline.csv `
+  snow_draw_qt/build-perf/watermark-candidate.csv
 ```
 
 The defaults are 10 warmups and 300 measured samples; strategy-selection runs are repeated five

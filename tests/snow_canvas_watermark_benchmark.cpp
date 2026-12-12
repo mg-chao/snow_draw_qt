@@ -1,7 +1,7 @@
 #include "snow_canvas_render_diagnostics.h"
 #include "snow_canvas_renderer.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 
 #include <QApplication>
 #include <QByteArray>

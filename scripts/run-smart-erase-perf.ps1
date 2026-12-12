@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$Baseline,
-    [string]$Candidate = "build/windows-msvc-performance/snow_draw_engine_qt/Release/snow-canvas-smart-erase-benchmark.exe",
+    [string]$Candidate = "build/windows-msvc-performance/snow_draw_qt/Release/snow-canvas-smart-erase-benchmark.exe",
     [string]$OutputDirectory = "build/smart-erase-perf/measurements",
     [string[]]$Scenarios = @(
         "texture", "4k-text", "8k-text", "large-region", "long-pen",

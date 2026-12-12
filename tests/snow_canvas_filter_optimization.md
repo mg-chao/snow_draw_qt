@@ -12,10 +12,10 @@ Auto Filter. Its style controls supply type, strength, opacity, and pen width.
 The overlay command workflow forwards changes to the canvas presenter. Pinned
 editing and Image Editing drive the same widget and runtime, including
 selected-element style previews and committed changes. Rectangle and pen family
-defaults are kept separately. [Toolbar](../../snow_shot/src/presentation/tools/screenshottoolpalette.cpp),
-[overlay commands](../../snow_shot/src/presentation/tools/screenshottoolcommandworkflow.cpp),
-[pinned editing](../../snow_shot/src/presentation/pinned/screenshotpinnededitcontroller.cpp),
-[defaults](../../snow_shot/src/presentation/core/screenshotcanvastoolstyles.cpp).
+defaults are kept separately. [Toolbar](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/tools/screenshottoolpalette.cpp),
+[overlay commands](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/tools/screenshottoolcommandworkflow.cpp),
+[pinned editing](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/pinned/screenshotpinnededitcontroller.cpp),
+[defaults](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/core/screenshotcanvastoolstyles.cpp).
 
 `SnowCanvasWidget` maps mouse/tablet input to viewport commands. The C ABI
 enters the Rust editor, which converts view coordinates to canvas coordinates.
@@ -27,11 +27,11 @@ generation, and publishes the region record. Its pen/eraser gesture fills or
 removes eligible regions, producing ordinary rectangle filter items with a
 separate normalized source order. [Widget](../src/widget/snow_canvas_widget.cpp),
 [viewport commands](../src/core/snow_canvas_commands.cpp),
-[rectangle creation](../crates/snow-draw-engine-editor/src/creation_workflow.rs),
-[pen creation](../crates/snow-draw-engine-editor/src/pen_filter_workflow.rs),
-[Auto Filter detection](../../snow_shot/src/presentation/tools/screenshotautofiltercontroller.cpp),
-[Auto Filter gestures](../crates/snow-draw-engine-editor/src/auto_filter_workflow.rs),
-[document ordering](../crates/snow-draw-engine-document/src/auto_filter.rs).
+[rectangle creation](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-editor/src/creation_workflow.rs),
+[pen creation](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-editor/src/pen_filter_workflow.rs),
+[Auto Filter detection](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/tools/screenshotautofiltercontroller.cpp),
+[Auto Filter gestures](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-editor/src/auto_filter_workflow.rs),
+[document ordering](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-document/src/auto_filter.rs).
 
 Rust turns committed and preview items into an ordered scene and emits dirty
 rectangles, source-pass runs, and geometry changes. The C ABI transports those
@@ -42,9 +42,9 @@ physical tiles, expands work for sampling halos, replays lower-z content, and
 builds rectangle coverage or retrieves pen-mask tiles. Consecutive equivalent
 effects can share one source snapshot and dispatch. A drawing or source-pass
 boundary can change the backdrop sampled by the next filter. Editor outlines
-and handles are painted after document content. [Scene conversion](../crates/snow-draw-engine-scene/src/item_conversions.rs),
-[scene patch builder](../crates/snow-draw-engine-scene/src/lib.rs),
-[ABI payload](../crates/snow-draw-engine-c/src/abi/convert/patch_payloads.rs),
+and handles are painted after document content. [Scene conversion](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-scene/src/item_conversions.rs),
+[scene patch builder](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-scene/src/lib.rs),
+[ABI payload](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-c/src/abi/convert/patch_payloads.rs),
 [display cache](../src/rendering/snow_canvas_display_cache.cpp),
 [render plan and compositor](../src/rendering/snow_canvas_renderer.cpp),
 [pen-mask atlas](../src/rendering/snow_canvas_pen_mask_atlas.cpp).
@@ -55,7 +55,7 @@ Scene patches describe changed output pixels. Rust propagates removed content
 through the old render plan and added content through the new one. Filters in
 one pass read the same input, so only later passes can spread a filter edit.
 Both Qt viewports consume these rectangles directly. The engine uses a
-[conservative sampling radius](../crates/snow-draw-engine-display/src/lib.rs)
+[conservative sampling radius](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-display/src/lib.rs)
 because it does not know the device pixel ratio. The [reference scene tests](snow_canvas_reference_scene_tests.cpp)
 check that radius against the Qt kernels at multiple zoom levels and device scales.
 
@@ -78,8 +78,8 @@ needed to redraw it. Those extra inputs do not enlarge the requested repaint.
 | 6 Brightness | Applies a fixed-point black/white adjustment relative to alpha. Midpoint strength is identity. The transform has scalar, AVX2 and NEON paths. |
 | 7 Restore Background | Rectangle Eraser and Brush Eraser copy or blend pristine background pixels at their chronological position. They preserve transparency and use rectangle coverage or the pen-mask atlas. Later filters can sample the restored pixels. |
 
-The effect table follows the [public enum](../include/snow_draw_engine_qt/snow_canvas_types.h)
-and [ABI enum](../crates/snow-draw-engine-c/include/snow_draw_engine.h).
+The effect table follows the [public enum](../include/snow_draw_qt/snow_canvas_types.h)
+and [ABI enum](https://github.com/mg-chao/snow-draw-engine/blob/main/crates/snow-draw-engine-c/include/snow_draw_engine.h).
 Implementation details are in the [ordinary kernels](../src/rendering/snow_canvas_filter_render.cpp),
 [Smart Erase coordinator](../src/rendering/snow_canvas_smart_erase.cpp),
 [reconstruction algorithm](../src/rendering/snow_canvas_smart_erase_algorithm.cpp),
@@ -89,8 +89,8 @@ Magnifier is a separate sampling item. Snow Shot's selection frosted-glass
 and OCR blur are host effects. The OCR and skin code can call shared region
 kernels. [Spotlight](../src/rendering/snow_canvas_spotlight_renderer.cpp),
 [Magnifier](../src/rendering/snow_canvas_magnifier_renderer.cpp),
-[selection rendering](../../snow_shot/src/presentation/overlay/screenshotcanvasrenderer.cpp),
-[OCR effects](../../snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp),
+[selection rendering](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/overlay/screenshotcanvasrenderer.cpp),
+[OCR effects](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/ocr/screenshotocrvisuals.cpp),
 [region API](../src/rendering/snow_canvas_region_filter.cpp).
 
 ### Pinned display and export
@@ -104,8 +104,8 @@ switches the compositor maps changed source pixels to the view with a margin
 for interpolation. Content revisions, backdrop changes, and grid changes drive rebuilds.
 Pins without a materialized reference use the regular viewport path where
 applicable. Selection, spotlight outside the image, and other live presentation
-areas still use viewport coordinates. [Pinned reference provider](../../snow_shot/src/presentation/overlay/screenshotcanvasrenderer.cpp),
-[Image Editing reference](../../snow_shot/src/presentation/imageediting/imageeditingcanvas.cpp),
+areas still use viewport coordinates. [Pinned reference provider](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/overlay/screenshotcanvasrenderer.cpp),
+[Image Editing reference](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/imageediting/imageeditingcanvas.cpp),
 [fixed-grid compositor](../src/rendering/snow_canvas_reference_scene.cpp).
 
 Capture export uses the virtual selection and its source coverage. Sparse
@@ -114,46 +114,24 @@ gaps. Pinned export captures the document session, transformed source,
 appearance and Smart Erase state. The export runtime restores the document,
 prepares the export viewport and background at the requested scale, and uses
 the shared scene compositor. Decorations and Snow Shot's result composition
-follow, then the requested image or clipboard encoding. [Selection export](../../snow_shot/src/presentation/services/screenshotexportservice.cpp),
-[pinned snapshot](../../snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp),
-[pinned export](../../snow_shot/src/presentation/services/screenshotexportpinnedsource.cpp),
+follow, then the requested image or clipboard encoding. [Selection export](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/services/screenshotexportservice.cpp),
+[pinned snapshot](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/pinned/screenshotpinnedwindow.cpp),
+[pinned export](https://github.com/mg-chao/snow-apps/blob/main/snow_shot/src/presentation/services/screenshotexportpinnedsource.cpp),
 [runtime export](../src/rendering/snow_canvas_export.cpp).
 
 ## Reproducing the measurements
 
-Run these commands from the repository root after installing the macOS build
-prerequisites. The patch is generated from the benchmark sources and their
-target settings. The detached worktree builds those benchmarks against the
-baseline product code.
+The [original measurement procedure](https://github.com/mg-chao/snow_draw_qt/blob/fc8cc5c76b2df6f2660b0419311d2d881c0d35c1/tests/snow_canvas_filter_optimization.md#reproducing-the-measurements)
+uses the source layout at the time of the audit. To compare a new build with a
+saved baseline, run the following from the Snow Apps root on Apple Silicon.
 
 ```sh
-baseline=1b46de82a
 preset=snow-shot-macos-arm64-performance
 round_dir="$PWD/build/filter-rounds"
-baseline_tree="$round_dir/baseline-src"
-benchmark="build/$preset/snow_draw_engine_qt/snow-canvas-filter-benchmark"
-mkdir -p "$round_dir/bin"
-git diff --binary "$baseline" -- \
-  snow_draw_engine_qt/CMakeLists.txt \
-  snow_draw_engine_qt/tests/snow_canvas_eraser_benchmark.cpp \
-  snow_draw_engine_qt/tests/snow_canvas_filter_benchmark.cpp \
-  snow_draw_engine_qt/tests/snow_canvas_pen_filter_pipeline_benchmark.cpp \
-  snow_draw_engine_qt/tests/snow_canvas_smart_erase_benchmark.cpp \
-  > "$round_dir/instrumentation.patch"
-git worktree add --detach "$baseline_tree" "$baseline"
-git -C "$baseline_tree" apply "$round_dir/instrumentation.patch"
-(
-  cd "$baseline_tree"
-  git submodule update --init --recursive
-  scripts/bootstrap-macos.sh "$preset"
-  scripts/build.sh "$preset" --target snow-canvas-filter-benchmark
-  cp "$benchmark" "$round_dir/bin/original"
-)
-scripts/bootstrap-macos.sh "$preset"
 scripts/build.sh "$preset" --target snow-canvas-filter-benchmark
-cp "$benchmark" "$round_dir/bin/candidate"
-python3 snow_draw_engine_qt/scripts/compare_filter_rounds.py \
-  "$round_dir/bin/original" --candidate "$round_dir/bin/candidate" \
+python3 snow_draw_qt/scripts/compare_filter_rounds.py \
+  "$round_dir/bin/original" \
+  --candidate "build/$preset/snow_draw_qt/snow-canvas-filter-benchmark" \
   --output "$round_dir/comparison" --warmup 6 --iterations 25 --repetitions 5 --images
 ```
 

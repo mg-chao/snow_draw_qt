@@ -26,8 +26,8 @@
 #include "snow_canvas_state.h"
 #include "snow_canvas_widget_text_interaction.h"
 #include "demo_serial_number_controls.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>

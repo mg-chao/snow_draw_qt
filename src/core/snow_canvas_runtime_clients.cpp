@@ -1,6 +1,6 @@
 #include "snow_canvas_runtime_clients.h"
 
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 
 #include <QScopeGuard>
 

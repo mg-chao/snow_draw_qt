@@ -535,7 +535,7 @@ void setSpinBoxMixed(QDoubleSpinBox* spinBox, bool mixed, double value) {
 } // namespace
 
 DemoWindow::DemoWindow(QWidget* parent) : QWidget(parent) {
-    setWindowTitle("Snow Draw Engine Qt Canvas Demo");
+    setWindowTitle(tr("Snow Draw Qt Canvas Demo"));
     setObjectName("demoWindow");
     setAttribute(Qt::WA_StyledBackground, true);
     setStyleSheet("QWidget#demoWindow { background: #eef2f7; }");
@@ -1555,7 +1555,10 @@ void DemoWindow::updateColorButtonAppearance(QPushButton* button, const QColor& 
 
 void DemoWindow::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
-    if (event->type() == QEvent::LanguageChange && m_editArrowTextToolButton != nullptr) {
-        syncStyleControls();
+    if (event->type() == QEvent::LanguageChange) {
+        setWindowTitle(tr("Snow Draw Qt Canvas Demo"));
+        if (m_editArrowTextToolButton != nullptr) {
+            syncStyleControls();
+        }
     }
 }

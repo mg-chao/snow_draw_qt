@@ -7,11 +7,11 @@ set(SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS
 )
 
 set(SNOW_CANVAS_QT_SOURCES
-    include/snow_draw_engine_qt/snow_canvas_snapping.h
+    include/snow_draw_qt/snow_canvas_snapping.h
     src/rendering/snow_canvas_snapping.cpp
-    include/snow_draw_engine_qt/snow_canvas_overlay_style.h
+    include/snow_draw_qt/snow_canvas_overlay_style.h
     src/rendering/snow_canvas_path_geometry.cpp
-    include/snow_draw_engine_qt/snow_canvas_path_geometry.h
+    include/snow_draw_qt/snow_canvas_path_geometry.h
     src/core/snow_canvas_changed_viewports.cpp
     src/core/snow_canvas_changed_viewports.h
     src/core/snow_canvas_commands.cpp
@@ -91,7 +91,7 @@ set(SNOW_CANVAS_QT_SOURCES
     src/rendering/snow_canvas_renderer.h
     src/rendering/snow_canvas_magnifier_renderer.cpp
     src/rendering/snow_canvas_magnifier_renderer.h
-    include/snow_draw_engine_qt/snow_canvas_image_source_types.h
+    include/snow_draw_qt/snow_canvas_image_source_types.h
     src/rendering/snow_canvas_spotlight_renderer.cpp
     src/rendering/snow_canvas_spotlight_renderer.h
     src/rendering/snow_canvas_watermark_renderer.cpp
@@ -145,12 +145,12 @@ set(SNOW_CANVAS_QT_SOURCES
     src/widget/snow_canvas_widget_sync.h
     src/widget/snow_canvas_widget_text_interaction.cpp
     src/widget/snow_canvas_widget_text_interaction.h
-    include/snow_draw_engine_qt/snow_canvas_export_types.h
-    include/snow_draw_engine_qt/snow_canvas_custom_renderer.h
-    include/snow_draw_engine_qt/snow_canvas_region_filter.h
-    include/snow_draw_engine_qt/snow_canvas_runtime.h
-    include/snow_draw_engine_qt/snow_canvas_types.h
-    include/snow_draw_engine_qt/snow_canvas_style_edit.h
-    include/snow_draw_engine_qt/snow_canvas_widget.h
-    include/snow_draw_engine_qt/snow_canvas_wheel_input.h
+    include/snow_draw_qt/snow_canvas_export_types.h
+    include/snow_draw_qt/snow_canvas_custom_renderer.h
+    include/snow_draw_qt/snow_canvas_region_filter.h
+    include/snow_draw_qt/snow_canvas_runtime.h
+    include/snow_draw_qt/snow_canvas_types.h
+    include/snow_draw_qt/snow_canvas_style_edit.h
+    include/snow_draw_qt/snow_canvas_widget.h
+    include/snow_draw_qt/snow_canvas_wheel_input.h
 )

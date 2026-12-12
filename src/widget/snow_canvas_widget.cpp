@@ -1,4 +1,4 @@
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 #include "icons/draw_engine_icons.h"
 #include "icon_renderer.h"
 #include "theme/theme_manager.h"
@@ -33,10 +33,10 @@
 #include "snow_canvas_widget_selection_hit_testing.h"
 #include "snow_canvas_widget_sync.h"
 #include "snow_canvas_widget_text_interaction.h"
-#include "snow_draw_engine_qt/snow_canvas_custom_renderer.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_image.h"
-#include "snow_draw_engine_qt/snow_canvas_wheel_input.h"
+#include "snow_draw_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_wheel_input.h"
 
 #include <QByteArray>
 #include <QApplication>

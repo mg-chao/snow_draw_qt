@@ -7,18 +7,18 @@ checksums, and environment metadata.
 ## Build and run
 
 ```powershell
-cmake -S snow_draw_engine_qt -B snow_draw_engine_qt/build-perf `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_DEMO=OFF `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_TESTS=ON `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS=ON
-cmake --build snow_draw_engine_qt/build-perf --config Release `
+cmake -S snow_draw_qt -B snow_draw_qt/build-perf `
+  -DSNOW_DRAW_QT_BUILD_DEMO=OFF `
+  -DSNOW_DRAW_QT_BUILD_TESTS=ON `
+  -DSNOW_DRAW_QT_BUILD_BENCHMARKS=ON
+cmake --build snow_draw_qt/build-perf --config Release `
   --target snow-canvas-spotlight-benchmark
 
 $env:QT_QPA_PLATFORM = 'offscreen'
-snow_draw_engine_qt/build-perf/Release/snow-canvas-spotlight-benchmark.exe --list
-snow_draw_engine_qt/build-perf/Release/snow-canvas-spotlight-benchmark.exe `
+snow_draw_qt/build-perf/Release/snow-canvas-spotlight-benchmark.exe --list
+snow_draw_qt/build-perf/Release/snow-canvas-spotlight-benchmark.exe `
   --warmup 10 --iterations 300 `
-  --csv snow_draw_engine_qt/build-perf/spotlight-results.csv
+  --csv snow_draw_qt/build-perf/spotlight-results.csv
 ```
 
 The stable scenario matrix covers 1920x1080 and 3840x2160, DPR 1, 1.25, and 2, and 1, 16, and

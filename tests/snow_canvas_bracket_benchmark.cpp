@@ -1,5 +1,5 @@
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_canvas_display_item.h"
 #include <QApplication>
 #include <QElapsedTimer>

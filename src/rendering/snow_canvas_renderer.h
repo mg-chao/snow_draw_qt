@@ -1,7 +1,7 @@
 #pragma once
 
 #include "snow_canvas_display_cache.h"
-#include "snow_draw_engine_qt/snow_canvas_smart_erase.h"
+#include "snow_draw_qt/snow_canvas_smart_erase.h"
 #include "snow_canvas_filter_render.h"
 #include "snow_canvas_watermark_renderer.h"
 #include "snow_draw_engine.h"

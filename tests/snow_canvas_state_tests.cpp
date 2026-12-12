@@ -3,9 +3,9 @@
 #include "snow_canvas_runtime_access.h"
 #include "snow_canvas_type_conversions.h"
 #include "snow_canvas_viewport.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_types.h"
-#include "snow_draw_engine_qt/snow_canvas_style_edit.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_style_edit.h"
 
 #include <cstdlib>
 #include <iostream>

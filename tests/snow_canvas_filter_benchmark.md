@@ -23,11 +23,11 @@ build-perf/Release/snow-canvas-pen-filter-pipeline-benchmark.exe `
 Configure and build an optimized executable from a Visual Studio x64 developer shell:
 
 ```powershell
-cmake -S snow_draw_engine_qt -B snow_draw_engine_qt/build-perf `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_DEMO=OFF `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_TESTS=ON `
-  -DSNOW_DRAW_ENGINE_QT_BUILD_BENCHMARKS=ON
-cmake --build snow_draw_engine_qt/build-perf --config Release `
+cmake -S snow_draw_qt -B snow_draw_qt/build-perf `
+  -DSNOW_DRAW_QT_BUILD_DEMO=OFF `
+  -DSNOW_DRAW_QT_BUILD_TESTS=ON `
+  -DSNOW_DRAW_QT_BUILD_BENCHMARKS=ON
+cmake --build snow_draw_qt/build-perf --config Release `
   --target snow-canvas-filter-benchmark snow-canvas-pen-filter-pipeline-benchmark `
   snow-canvas-filter-render-tests
 ```
@@ -36,11 +36,11 @@ List scenarios, run a focused experiment, or save the complete result set:
 
 ```powershell
 $env:QT_QPA_PLATFORM = 'offscreen'
-snow_draw_engine_qt/build-perf/Release/snow-canvas-filter-benchmark.exe --list
-snow_draw_engine_qt/build-perf/Release/snow-canvas-filter-benchmark.exe `
+snow_draw_qt/build-perf/Release/snow-canvas-filter-benchmark.exe --list
+snow_draw_qt/build-perf/Release/snow-canvas-filter-benchmark.exe `
   --scenario kernel_gaussian_high_1920x1080 --iterations 100
-snow_draw_engine_qt/build-perf/Release/snow-canvas-filter-benchmark.exe `
-  --suite all --csv snow_draw_engine_qt/build-perf/filter-baseline.csv
+snow_draw_qt/build-perf/Release/snow-canvas-filter-benchmark.exe `
+  --suite all --csv snow_draw_qt/build-perf/filter-baseline.csv
 ```
 
 The default run uses 10 warmups and 100 measured iterations. Use `--warmup` and
@@ -125,7 +125,7 @@ Run only this benchmark from a performance preset:
 
 ```sh
 scripts/build.sh snow-shot-macos-arm64-performance --target snow-canvas-reference-scene-benchmark
-QT_QPA_PLATFORM=offscreen build/snow-shot-macos-arm64-performance/snow_draw_engine_qt/snow-canvas-reference-scene-benchmark
+QT_QPA_PLATFORM=offscreen build/snow-shot-macos-arm64-performance/snow_draw_qt/snow-canvas-reference-scene-benchmark
 ```
 
 On Windows, build the same target with `build-windows-msvc-performance` and run its

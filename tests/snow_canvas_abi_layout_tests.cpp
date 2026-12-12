@@ -2,7 +2,7 @@
 
 #include <cstddef>
 
-// Mirror crates/snow-draw-engine-c/src/abi/layout_tests.rs so both sides of
+// Mirror ../snow-draw-engine/crates/snow-draw-engine-c/src/abi/layout_tests.rs so both sides of
 // the FFI boundary enforce the same published layout on supported 64-bit targets.
 static_assert(sizeof(SnowShapeStyle) == 120);
 static_assert(alignof(SnowShapeStyle) == 8);

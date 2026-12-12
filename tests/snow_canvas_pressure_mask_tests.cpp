@@ -1,7 +1,7 @@
 #include "snow_canvas_pressure_brush_fixture.h"
 #include "snow_canvas_pressure_mask_atlas.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 
 #include <QApplication>
 #include <QTransform>

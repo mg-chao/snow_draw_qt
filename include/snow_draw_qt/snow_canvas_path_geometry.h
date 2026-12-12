@@ -3,7 +3,7 @@
 #include <QPainterPath>
 #include <QPointF>
 #include <QVector>
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 
 // Stateless access to the engine's free-draw curve algorithm.
 QPainterPath snowCanvasCatmullRomPath(const QVector<QPointF>& vertices, bool closed);

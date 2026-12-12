@@ -4,9 +4,9 @@
 #include "snow_canvas_stroke_rendering.h"
 #include "snow_canvas_runtime_access.h"
 #include "snow_canvas_viewport.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
-#include "snow_draw_engine_qt/snow_canvas_path_geometry.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_path_geometry.h"
 
 #include <QApplication>
 #include <QDir>

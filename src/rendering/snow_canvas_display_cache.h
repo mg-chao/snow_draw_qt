@@ -11,7 +11,7 @@
 #include "snow_canvas_display_item.h"
 #include "snow_canvas_render_plan.h"
 #include "snow_draw_engine.h"
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 
 struct SceneDisplayInfo {
     std::uint32_t item_count = 0;

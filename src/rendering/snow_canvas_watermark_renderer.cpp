@@ -1,4 +1,4 @@
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 #include "snow_canvas_watermark_renderer.h"
 
 #include "snow_canvas_render_diagnostics.h"

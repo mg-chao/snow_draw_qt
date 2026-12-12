@@ -3,8 +3,8 @@
 
 #include "snow_canvas_pen_mask_atlas.h"
 #include "snow_canvas_renderer.h"
-#include "snow_draw_engine_qt/snow_canvas_custom_renderer.h"
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 
 #include <QPainter>
 #include <QFont>

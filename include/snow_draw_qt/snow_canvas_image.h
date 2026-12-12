@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-#ifndef SNOW_DRAW_ENGINE_QT_SNOW_CANVAS_IMAGE_H
-#define SNOW_DRAW_ENGINE_QT_SNOW_CANVAS_IMAGE_H
+#ifndef SNOW_DRAW_QT_SNOW_CANVAS_IMAGE_H
+#define SNOW_DRAW_QT_SNOW_CANVAS_IMAGE_H
 
 #include <QImage>
 #include <QColorSpace>

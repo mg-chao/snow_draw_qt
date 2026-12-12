@@ -1,5 +1,5 @@
 #include "snow_canvas_input_adapter.h"
-#include "snow_draw_engine_qt/snow_canvas_cursor.h"
+#include "snow_draw_qt/snow_canvas_cursor.h"
 #include "icons/draw_engine_icons.h"
 #include "icon_renderer.h"
 #include "snow_canvas_render_geometry.h"

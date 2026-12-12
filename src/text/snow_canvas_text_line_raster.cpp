@@ -1,6 +1,6 @@
 #include "snow_canvas_text_line_raster.h"
 
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 
 #include <opencv2/imgproc.hpp>
 

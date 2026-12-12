@@ -1,6 +1,6 @@
 #include "snow_canvas_creation_style_test_support.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_canvas_renderer.h"
 #include "snow_canvas_runtime_access.h"
 #include "snow_canvas_text_editor_session.h"

@@ -1,6 +1,6 @@
 #pragma once
-#include "snow_draw_engine_qt/snow_canvas_style_edit.h"
-#include "snow_draw_engine_qt/snow_canvas_smart_erase.h"
+#include "snow_draw_qt/snow_canvas_style_edit.h"
+#include "snow_draw_qt/snow_canvas_smart_erase.h"
 
 #include <QRect>
 #include <QByteArray>
@@ -14,7 +14,7 @@
 #include <functional>
 #include <optional>
 
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 
 class QCursor;
 class QRegion;

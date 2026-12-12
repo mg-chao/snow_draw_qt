@@ -1,6 +1,6 @@
-#include "snow_draw_engine_qt/snow_canvas_custom_renderer.h"
-#include "snow_draw_engine_qt/snow_canvas_runtime.h"
-#include "snow_draw_engine_qt/snow_canvas_widget.h"
+#include "snow_draw_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
+#include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_canvas_display_item.h"
 #include "snow_canvas_input_adapter.h"
 #include "snow_canvas_cursor_controller.h"
@@ -1492,7 +1492,7 @@ void cornerRadiusCursorMatchesTheApprovedSvg() {
 
     const auto ref = snow::draw_engine::icons::cursor::CornerRadius();
     const auto metadata = adqt::icons::describeIcon(ref);
-    require(metadata.key.pack == QStringLiteral("snow-draw-engine-qt") &&
+    require(metadata.key.pack == QStringLiteral("snow-draw-qt") &&
                 metadata.key.variant == QStringLiteral("cursor") &&
                 metadata.key.name == QStringLiteral("corner-radius") &&
                 metadata.colorModel == adqt::icons::IconColorModel::FullColor &&
@@ -1581,7 +1581,7 @@ void serialToolbarGlyphsMatchTheirApprovedGeometry() {
             "the two letters should retain separate caps and stems at 14 pixels");
 
     const adqt::icons::IconPack* staticPack = snow::draw_engine::icons::pack().staticPack();
-    require(staticPack != nullptr && staticPack->packName == "snow-draw-engine-qt" &&
+    require(staticPack != nullptr && staticPack->packName == "snow-draw-qt" &&
                 staticPack->entryCount == 4,
             "draw-engine pack should contain its cursor and three toolbar glyphs");
 

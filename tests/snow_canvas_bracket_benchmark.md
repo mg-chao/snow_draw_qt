@@ -6,7 +6,7 @@ Measured 2026-10-29 on Apple M4 (16 GB), macOS 27.0.1, Qt 6.12.0 and Rust 1.97.1
 
 ```sh
 cmake --build --preset build-snow-shot-macos-arm64-performance --target snow-canvas-bracket-benchmark
-build/snow-shot-macos-arm64-performance/snow_draw_engine_qt/snow-canvas-bracket-benchmark 120 > bracket-benchmark.csv
+build/snow-shot-macos-arm64-performance/snow_draw_qt/snow-canvas-bracket-benchmark 120 > bracket-benchmark.csv
 ```
 
 Each case warms 20 updates and measures 120 changing pointer positions. Creation measures a bounding-box draft; endpoint, apex and guide cases edit a committed bracket. Input includes synchronous event dispatch and engine updates. A complete frame includes input plus one forced full-widget repaint at 1280 × 720, DPR 1, using Qt’s offscreen platform. This measures native engine and raster painting, excluding the OS compositor and display refresh. `commit_ms` is one final mouse-release transaction, not a percentile.

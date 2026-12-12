@@ -1,4 +1,4 @@
-#include "snow_draw_engine_qt/snow_canvas_path_geometry.h"
+#include "snow_draw_qt/snow_canvas_path_geometry.h"
 
 #include <cstdio>
 #include <cstdlib>

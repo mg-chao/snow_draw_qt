@@ -1,7 +1,7 @@
 #include "snow_canvas_smart_erase.h"
 #include "snow_canvas_mat_allocator.h"
 #include <snow/memory/pixel_array.h>
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>

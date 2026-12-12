@@ -6,7 +6,7 @@
 #include "snow_canvas_text_editor_session.h"
 #include "snow_canvas_text_measurement.h"
 #include "snow_draw_engine.h"
-#include "snow_draw_engine_qt/snow_canvas_types.h"
+#include "snow_draw_qt/snow_canvas_types.h"
 
 #include <QPoint>
 #include <QPointF>

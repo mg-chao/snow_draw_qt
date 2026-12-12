@@ -1,4 +1,4 @@
-#include "snow_draw_engine_qt/snow_canvas_style_edit.h"
+#include "snow_draw_qt/snow_canvas_style_edit.h"
 #include "snow_canvas_text_measurement.h"
 
 #include "snow_canvas_text.h"

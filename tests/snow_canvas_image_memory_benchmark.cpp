@@ -2,7 +2,7 @@
 // Compile this same source against the pre-optimization Qt code with
 // SNOW_MEMORY_BENCHMARK_BASELINE to compare identical scenarios and fixtures.
 #if !defined(SNOW_MEMORY_BENCHMARK_BASELINE)
-#include "snow_draw_engine_qt/snow_canvas_image.h"
+#include "snow_draw_qt/snow_canvas_image.h"
 #endif
 #include "../../test-support/memorysnapshot.h"
 

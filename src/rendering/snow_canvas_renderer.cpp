@@ -723,10 +723,25 @@ void drawStrokeRenderingInk(QPainter& painter, const snow_canvas_stroke_renderin
     }
 }
 
+// A shape highlight multiplies its fill only. Its outline uses the same composition
+// mode as an ordinary outline, including where it overlaps the fill.
+template <typename DrawFill>
+void drawShapeFill(QPainter& painter, SnowBlendMode blendMode, DrawFill drawFill) {
+    if (blendMode != SNOW_BLEND_MODE_MULTIPLY) {
+        drawFill();
+        return;
+    }
+    const auto previous = painter.compositionMode();
+    painter.setCompositionMode(QPainter::CompositionMode_Multiply);
+    drawFill();
+    painter.setCompositionMode(previous);
+}
+
 template <typename Item>
 void drawStrokeRenderingGeometry(QPainter& painter,
                                  const snow_canvas_render_geometry::ViewProjection& projection,
-                                 const Item& item, const QColor& headBackground) {
+                                 const Item& item, const QColor& headBackground,
+                                 SnowBlendMode fillBlendMode = SNOW_BLEND_MODE_NORMAL) {
     const auto& geometry = snow_canvas_stroke_rendering::geometry(item);
     painter.save();
     painter.translate(canvasToView(projection, item.center_x, item.center_y));
@@ -734,8 +749,10 @@ void drawStrokeRenderingGeometry(QPainter& painter,
     painter.scale(projection.cameraZoom, projection.cameraZoom);
     if (!geometry.originalFill.isEmpty() &&
         snow_canvas_fill_render::hasVisibleFill(item.fill, item.fill_style)) {
-        snow_canvas_fill_render::drawStyledFill(painter, geometry.originalFill, item.fill,
-                                                item.fill_style, item.stroke_width);
+        drawShapeFill(painter, fillBlendMode, [&] {
+            snow_canvas_fill_render::drawStyledFill(painter, geometry.originalFill, item.fill,
+                                                    item.fill_style, item.stroke_width);
+        });
     }
     drawStrokeRenderingInk(painter, geometry, item, headBackground);
     painter.restore();
@@ -757,57 +774,44 @@ void drawRectItem(QPainter& painter, const SceneDisplayInfo& displayInfo,
         return;
     }
 
+    painter.save();
+    painter.setOpacity(qBound(0.0, item.opacity, 1.0));
     if (item.stroke_rendering_style != SNOW_STROKE_RENDERING_STYLE_ARCHITECT) {
-        painter.save();
-        if (item.blend_mode == SNOW_BLEND_MODE_MULTIPLY)
-            painter.setCompositionMode(QPainter::CompositionMode_Multiply);
-        painter.setOpacity(qBound(0.0, item.opacity, 1.0));
-        drawStrokeRenderingGeometry(painter, projection, item, Qt::transparent);
+        drawStrokeRenderingGeometry(painter, projection, item, Qt::transparent, item.blend_mode);
         painter.restore();
         return;
     }
 
+    const bool combineFillAndStroke = hasFill && hasStroke &&
+                                      item.fill_style == SNOW_FILL_STYLE_SOLID &&
+                                      item.blend_mode == SNOW_BLEND_MODE_NORMAL;
+    const auto setStroke = [&](double width) {
+        QPen pen(toQColor(item.stroke), width);
+        snow_canvas_stroke_rendering::applyShapeStrokeStyle(pen, item.stroke_style);
+        pen.setJoinStyle(Qt::MiterJoin);
+        painter.setPen(pen);
+        painter.setBrush(combineFillAndStroke ? QBrush(toQColor(item.fill)) : QBrush(Qt::NoBrush));
+    };
     if (item.rect_shape == SNOW_DISPLAY_RECT_SHAPE_RECTANGLE && std::abs(item.rotation) <= 1e-12 &&
         !item.hasRoundedCorners() && item.fill_style == SNOW_FILL_STYLE_SOLID) {
         const QRectF viewRect(center.x() - item.width * zoom / 2.0,
                               center.y() - item.height * zoom / 2.0, item.width * zoom,
                               item.height * zoom);
-        painter.save();
-        if (item.blend_mode == SNOW_BLEND_MODE_MULTIPLY) {
-            painter.setCompositionMode(QPainter::CompositionMode_Multiply);
+        if (hasFill && !combineFillAndStroke) {
+            drawShapeFill(painter, item.blend_mode,
+                          [&] { painter.fillRect(viewRect, toQColor(item.fill)); });
         }
-        painter.setOpacity(qBound(0.0, item.opacity, 1.0));
-        if (!hasStroke) {
-            painter.fillRect(viewRect, toQColor(item.fill));
-        } else {
-            QPen viewPen(toQColor(item.stroke), item.stroke_width * zoom);
-            snow_canvas_stroke_rendering::applyShapeStrokeStyle(viewPen, item.stroke_style);
-            viewPen.setJoinStyle(Qt::MiterJoin);
-            painter.setPen(viewPen);
-            painter.setBrush(hasFill ? QBrush(toQColor(item.fill)) : QBrush(Qt::NoBrush));
+        if (hasStroke) {
+            setStroke(item.stroke_width * zoom);
             painter.drawRect(viewRect);
         }
         painter.restore();
         return;
     }
 
-    painter.save();
-    if (item.blend_mode == SNOW_BLEND_MODE_MULTIPLY) {
-        painter.setCompositionMode(QPainter::CompositionMode_Multiply);
-    }
     painter.translate(center);
     painter.rotate(item.rotation * kRadiansToDegrees);
     painter.scale(zoom, zoom);
-    painter.setOpacity(qBound(0.0, item.opacity, 1.0));
-
-    QPen pen;
-    if (!hasStroke) {
-        pen.setStyle(Qt::NoPen);
-    } else {
-        pen = QPen(toQColor(item.stroke), item.stroke_width);
-        snow_canvas_stroke_rendering::applyShapeStrokeStyle(pen, item.stroke_style);
-        pen.setJoinStyle(Qt::MiterJoin);
-    }
 
     const QRectF& localRect = item.localRect();
     const auto radii = toViewCornerRadii(item.corner_radii, 1.0, localRect);
@@ -833,21 +837,21 @@ void drawRectItem(QPainter& painter, const SceneDisplayInfo& displayInfo,
         }
     };
 
-    if (item.fill_style == SNOW_FILL_STYLE_SOLID) {
-        painter.setPen(pen);
-        painter.setBrush(hasFill ? QBrush(toQColor(item.fill)) : QBrush(Qt::NoBrush));
+    if (hasFill && !combineFillAndStroke) {
+        painter.setPen(Qt::NoPen);
+        if (item.fill_style == SNOW_FILL_STYLE_SOLID) {
+            painter.setBrush(toQColor(item.fill));
+            drawShapeFill(painter, item.blend_mode, drawShape);
+        } else {
+            drawShapeFill(painter, item.blend_mode, [&] {
+                snow_canvas_fill_render::drawStyledFill(painter, fillPath, item.fill,
+                                                        item.fill_style, item.stroke_width);
+            });
+        }
+    }
+    if (hasStroke) {
+        setStroke(item.stroke_width);
         drawShape();
-    } else {
-        if (hasFill) {
-            painter.setPen(Qt::NoPen);
-            snow_canvas_fill_render::drawStyledFill(painter, fillPath, item.fill, item.fill_style,
-                                                    item.stroke_width);
-        }
-        if (hasStroke) {
-            painter.setPen(pen);
-            painter.setBrush(Qt::NoBrush);
-            drawShape();
-        }
     }
     painter.restore();
 }

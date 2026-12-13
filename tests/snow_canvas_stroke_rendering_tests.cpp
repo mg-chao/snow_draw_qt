@@ -240,6 +240,43 @@ void architectKeepsTheOriginalFastPath() {
             "Architect must retain its original rendering fast path");
 }
 
+void highlightOnlyMultipliesTheFill() {
+    QImage background(320, 220, QImage::Format_ARGB32_Premultiplied);
+    background.fill(QColor(90, 140, 210));
+    const auto info = displayInfo();
+    const QRegion clip(background.rect());
+    const auto check = [&](SnowCanvasSceneItem item) {
+        item.blend_mode = SNOW_BLEND_MODE_MULTIPLY;
+        item.stroke_width = 10;
+        item.stroke = {220, 50, 130, 255};
+        item.fill = {255, 185, 40, 255};
+        QImage actual = background;
+        paint(actual, item, info, clip);
+
+        QImage expected = background;
+        auto fill = item;
+        fill.stroke.a = 0;
+        paint(expected, fill, info, clip);
+        item.fill.a = 0;
+        item.blend_mode = SNOW_BLEND_MODE_NORMAL;
+        paint(expected, item, info, clip);
+        require(actual == expected,
+                "highlight must paint a normal stroke over its multiplied fill");
+    };
+
+    auto rect = rectangle(SNOW_STROKE_RENDERING_STYLE_ARCHITECT);
+    check(rect);
+    rect.rotation = 0.37;
+    rect.opacity = 0.65;
+    check(rect);
+    check(rectangle(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_DISPLAY_RECT_SHAPE_ELLIPSE));
+    check(rectangle(SNOW_STROKE_RENDERING_STYLE_ARTIST));
+    rect.fill_style = SNOW_FILL_STYLE_CROSS_LINE;
+    check(rect);
+    rect.fill_style = SNOW_FILL_STYLE_BORDER;
+    check(rect);
+}
+
 void stylesAreStableAndDistinct() {
     for (int shape = 0; shape < 3; ++shape) {
         const auto architect = render(rectangle(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, shape));
@@ -1188,6 +1225,7 @@ int main(int argc, char** argv) {
     }
     arrowOutlinesCoverGeometryAndPreserveDisabledPixels();
     architectKeepsTheOriginalFastPath();
+    highlightOnlyMultipliesTheFill();
     stylesAreStableAndDistinct();
     speechBubbleFillsKeepCanvasCoordinates();
     speechBubbleRenderingStylesPreserveDashAndDotMetrics();

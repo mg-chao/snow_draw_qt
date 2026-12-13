@@ -287,6 +287,28 @@ void borderFillsSkipPaintingAndHatchAllocation() {
             "Border round-trips through the Qt/C ABI conversion");
 }
 
+void highlightExportsKeepTheOutlineColor() {
+    QImage background(160, 120, QImage::Format_ARGB32_Premultiplied);
+    background.fill(QColor(90, 140, 210));
+    for (const auto* shape : {"rectangle_highlight", "ellipse_highlight"}) {
+        SnowCanvasRuntime runtime;
+        QByteArray transaction = R"({"version":1,"operations":[{
+            "type":"SHAPE","bounds":[30,20,100,80],
+            "style":{"fill":[255,255,0,255],"stroke":[220,50,130,255],"stroke_width":10}
+        }]})";
+        transaction.replace("SHAPE", shape);
+        require(!runtime.applyAnnotationTransaction(transaction).isEmpty(),
+                "create an outlined highlight");
+        const QImage image =
+            runtime.renderToImage(background.rect(), background.size(), {}, background);
+        require(image.pixelColor(80, 60) == QColor(90, 140, 0),
+                "highlight fill multiplies the export background");
+        require(image.pixelColor(28, 60) == QColor(220, 50, 130) &&
+                    image.pixelColor(32, 60) == QColor(220, 50, 130),
+                "both halves of the highlight outline retain their selected color");
+    }
+}
+
 void borderExportsMatchTransparentFillsAndRetainOutlines() {
     const QByteArray operations[] = {
         R"({"type":"rectangle","bounds":[30,30,100,80]})",
@@ -354,8 +376,8 @@ void borderStyleEditsPreserveColorAndUndo() {
         const auto id =
             result.value(QStringLiteral("created_element_ids")).toArray().first().toObject();
         SnowCanvasRuntimeEditor editor(runtime);
-        require(editor.select(id.value(QStringLiteral("index")).toInt(),
-                              id.value(QStringLiteral("generation")).toInt()),
+        require(editor.select(id.value(QStringLiteral("index")).toVariant().toUInt(),
+                              id.value(QStringLiteral("generation")).toVariant().toUInt()),
                 "select the fill history fixture");
         const auto filled = runtime.renderToImage(QRectF(0, 0, 192, 192), QSize(192, 192), {});
         auto style = editor.canvasStyleToolbarState().shapeStyle;
@@ -382,6 +404,7 @@ void borderStyleEditsPreserveColorAndUndo() {
 int main(int argc, char** argv) {
     QApplication application(argc, argv);
     borderFillsSkipPaintingAndHatchAllocation();
+    highlightExportsKeepTheOutlineColor();
     borderExportsMatchTransparentFillsAndRetainOutlines();
     borderStyleEditsPreserveColorAndUndo();
     patternedFillsKeepUniformCoverageAcrossTileBoundaries();

@@ -2152,6 +2152,26 @@ void exportWithoutRuntimeStillRendersSources() {
             "export sources must remain visible when no runtime scene is available");
 }
 
+void clippedSamplingRowsMatchTheFullRaster() {
+    QImage image(64, 48, QImage::Format_ARGB32_Premultiplied);
+    image.fill(QColor(43, 82, 132, 169));
+    image.setPixelColor(62, 46, Qt::black);
+    image.setPixelColor(63, 47, QColor(32, 75, 90, 184));
+    const QSize size(49, 37);
+    const QRectF frame(image.rect());
+    const QRect sampleRows(0, 44, 64, 4);
+    // The last two output rows use a strip with extra rows for interpolation.
+    const auto cut = 35.0 * frame.height() / size.height();
+    const QList<CanvasExportSource> split{
+        {image, frame, QRectF(0, 0, frame.width(), cut)},
+        {image.copy(sampleRows), sampleRows, QRectF(0, cut, frame.width(), frame.height() - cut)}};
+    const auto expected =
+        SnowCanvasRuntime::renderImageSourcesToImage(frame, size, {{image, frame}});
+    require(!expected.isNull() &&
+                SnowCanvasRuntime::renderImageSourcesToImage(frame, size, split) == expected,
+            "clipping fractional sampling rows must preserve the full raster at both edges");
+}
+
 void sourceOnlyExportMatchesDocumentSamplingOnWorkers() {
     QImage source(QSize(9, 7), QImage::Format_ARGB32_Premultiplied);
     source.setColorSpace(QColorSpace::SRgb);
@@ -4386,6 +4406,7 @@ int main(int argc, char** argv) {
     }
     if (application.arguments().contains(QStringLiteral("--export-only"))) {
         exportWithoutRuntimeStillRendersSources();
+        clippedSamplingRowsMatchTheFullRaster();
         sourceOnlyExportMatchesDocumentSamplingOnWorkers();
         plainExportUsesDirectSourceFastPath();
         nativeFilteredExportPreservesTranslucentBackdrop();
@@ -4477,6 +4498,7 @@ int main(int argc, char** argv) {
     sparseAndForcedDensePenFiltersMatch();
     customBackdropIsRenderedOnceBelowFilters();
     exportWithoutRuntimeStillRendersSources();
+    clippedSamplingRowsMatchTheFullRaster();
     sourceOnlyExportMatchesDocumentSamplingOnWorkers();
     plainExportUsesDirectSourceFastPath();
     nativeFilteredExportPreservesTranslucentBackdrop();

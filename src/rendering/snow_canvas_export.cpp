@@ -87,6 +87,14 @@ WatermarkDisplayInfo watermarkInfoForExport(const WatermarkDisplayInfo& base,
     return watermarkInfo;
 }
 
+void clipSource(QPainter& painter, const QRectF& coverage) {
+    // The clip defines the visible edge. Antialiasing the image rectangle too
+    // can reduce alpha in the last column at fractional scales. Smooth image
+    // filtering stays enabled independently of geometric antialiasing.
+    painter.setClipRect(coverage, Qt::IntersectClip);
+    painter.setRenderHint(QPainter::Antialiasing, false);
+}
+
 void renderSources(QPainter& painter, const ExportProjection& projection,
                    const QList<CanvasExportSource>& sources, const QRect* exposedPixels = nullptr) {
     for (const CanvasExportSource& source : sources) {
@@ -97,7 +105,7 @@ void renderSources(QPainter& painter, const ExportProjection& projection,
         if (!exposedPixels || target.intersects(QRectF(*exposedPixels))) {
             painter.save();
             if (!source.coverage.isEmpty())
-                painter.setClipRect(projection.mapCanvasRect(source.coverage), Qt::IntersectClip);
+                clipSource(painter, projection.mapCanvasRect(source.coverage));
             if (snowCanvasUsesNearestNeighborForUpscaling(source.upscalingMode, source.image.size(),
                                                           target.size()))
                 painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
@@ -532,9 +540,8 @@ class ExportSourceRenderer final : public SnowCanvasCustomRenderer {
                 context.exposedRegion.intersects(target.toAlignedRect())) {
                 painter.save();
                 if (!source.coverage.isEmpty())
-                    painter.setClipRect(
-                        source.coverage.translated(-m_projection.canvasRect.topLeft()),
-                        Qt::IntersectClip);
+                    clipSource(painter,
+                               source.coverage.translated(-m_projection.canvasRect.topLeft()));
                 if (source.upscalingMode == Qt::FastTransformation &&
                     snowCanvasUsesNearestNeighborForUpscaling(
                         source.upscalingMode, source.image.size(),

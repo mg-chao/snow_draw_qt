@@ -7,6 +7,7 @@ namespace snow_canvas_types {
 
 QColor toQColor(const SnowColorRgba8& color);
 SnowColorRgba8 toEngineColor(const QColor& color);
+SnowFilterStyle toEngineFilterStyle(const SnowCanvasFilterStyle& style);
 
 SnowCanvasTool toCanvasTool(SnowActiveTool tool);
 SnowActiveTool toEngineTool(SnowCanvasTool tool);

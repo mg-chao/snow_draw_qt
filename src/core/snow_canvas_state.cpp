@@ -65,8 +65,10 @@ bool serialNumberStylesEqual(const SnowSerialNumberStyle& lhs, const SnowSerialN
 }
 
 bool filterStylesEqual(const SnowFilterStyle& lhs, const SnowFilterStyle& rhs) {
-    return lhs.filter_type == rhs.filter_type && lhs.strength == rhs.strength &&
-           lhs.opacity == rhs.opacity && lhs.stroke_width == rhs.stroke_width;
+    return lhs.filter_type == rhs.filter_type && lhs.solid_fill == rhs.solid_fill &&
+           colorsEqual(lhs.solid_fill_color, rhs.solid_fill_color) &&
+           lhs.strength == rhs.strength && lhs.opacity == rhs.opacity &&
+           lhs.stroke_width == rhs.stroke_width;
 }
 
 bool styleToolbarStatesEqual(const SnowStyleToolbarState& lhs, const SnowStyleToolbarState& rhs) {

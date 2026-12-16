@@ -13,7 +13,11 @@ baseline, end-to-end filter trace, and optimization rounds.
 
 `snow-canvas-pen-filter-pipeline-benchmark` measures the interactive path from batched pointer
 input through Rust composition, the incremental C ABI, the C++ display cache, mask generation,
-and rendering. It also reports point reduction and the geometry points transported per patch:
+and rendering. The default `--paint mosaic` reports point reduction and the filter geometry
+points transported per patch. Use `--paint solid` to exercise the regular stroke renderer with
+the same input trace. The run fails if the solid stroke sends pen filter geometry or creates
+a mask atlas entry. The patch point counters only measure filter geometry. Regular brush
+strokes send path commands separately.
 
 ```powershell
 build-perf/Release/snow-canvas-pen-filter-pipeline-benchmark.exe `

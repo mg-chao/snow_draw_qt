@@ -354,8 +354,12 @@ inline void snowCanvasMergeStyle(SnowCanvasSerialNumberStyle& target,
 
 inline void snowCanvasMergeStyle(SnowCanvasFilterStyle& target, const SnowCanvasFilterStyle& value,
                                  quint32 properties) {
-    if ((properties & SnowCanvasFilterStylePropertyType) != 0)
+    if ((properties & SnowCanvasFilterStylePropertyType) != 0) {
         target.type = value.type;
+        target.solidFill = value.solidFill;
+    }
+    if ((properties & SnowCanvasFilterStylePropertyColor) != 0)
+        target.solidFillColor = value.solidFillColor;
     if ((properties & SnowCanvasFilterStylePropertyStrength) != 0)
         target.strength = value.strength;
     if ((properties & SnowCanvasFilterStylePropertyOpacity) != 0)
@@ -482,6 +486,10 @@ inline void snowCanvasMergeStyleEdit(SnowCanvasStyleDefaults& defaults,
                                              ? patch.properties &
                                                    ~SnowCanvasFilterStylePropertyStrokeWidth
                                              : patch.properties);
+                if ((patch.properties & SnowCanvasFilterStylePropertyColor) != 0) {
+                    defaults.penFilter.solidFillColor = patch.style.solidFillColor;
+                    defaults.rectangleFilter.solidFillColor = patch.style.solidFillColor;
+                }
                 if ((patch.properties & SnowCanvasFilterStylePropertyStrength) != 0) {
                     defaults.penFilter.strength = patch.style.strength;
                     defaults.rectangleFilter.strength = patch.style.strength;

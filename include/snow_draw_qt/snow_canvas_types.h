@@ -259,6 +259,7 @@ enum class SnowCanvasFilterType {
 };
 
 // Capability flag returned alongside filterStyleMixed property bits.
+constexpr quint32 SnowCanvasFilterStyleMixedContainsSolidFill = 1u << 29;
 constexpr quint32 SnowCanvasFilterStyleMixedContainsBothFamilies = 1u << 30;
 constexpr quint32 SnowCanvasFilterStyleMixedContainsSmartErase = 1u << 31;
 
@@ -267,6 +268,7 @@ enum SnowCanvasFilterStyleProperty : quint32 {
     SnowCanvasFilterStylePropertyStrength = 1u << 1,
     SnowCanvasFilterStylePropertyOpacity = 1u << 2,
     SnowCanvasFilterStylePropertyStrokeWidth = 1u << 3,
+    SnowCanvasFilterStylePropertyColor = 1u << 4,
 };
 
 struct SnowCanvasFilterStyle {
@@ -274,6 +276,8 @@ struct SnowCanvasFilterStyle {
     double strength = 0.5;
     double opacity = 1.0;
     double strokeWidth = 2.0;
+    bool solidFill = false;
+    QColor solidFillColor = Qt::black;
 };
 
 enum SnowCanvasBrushEraserStyleProperty : quint32 {
@@ -295,7 +299,9 @@ inline bool operator!=(const SnowCanvasBrushEraserStyle& lhs,
 }
 
 inline bool operator==(const SnowCanvasFilterStyle& lhs, const SnowCanvasFilterStyle& rhs) {
-    return lhs.type == rhs.type && snowCanvasExactDoubleEqual(lhs.strength, rhs.strength) &&
+    return lhs.type == rhs.type && lhs.solidFill == rhs.solidFill &&
+           lhs.solidFillColor == rhs.solidFillColor &&
+           snowCanvasExactDoubleEqual(lhs.strength, rhs.strength) &&
            snowCanvasExactDoubleEqual(lhs.opacity, rhs.opacity) &&
            snowCanvasExactDoubleEqual(lhs.strokeWidth, rhs.strokeWidth);
 }

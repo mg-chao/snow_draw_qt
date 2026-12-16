@@ -1508,11 +1508,7 @@ bool SnowCanvasWidget::setCanvasShapeStylePatch(const SnowCanvasShapeStyle& styl
 
 bool SnowCanvasWidget::Impl::setCanvasFilterStyle(const SnowCanvasFilterStyle& style,
                                                   quint32 properties) {
-    SnowFilterStyle engineStyle{};
-    engineStyle.filter_type = static_cast<SnowFilterType>(style.type);
-    engineStyle.strength = style.strength;
-    engineStyle.opacity = style.opacity;
-    engineStyle.stroke_width = style.strokeWidth;
+    const auto engineStyle = snow_canvas_types::toEngineFilterStyle(style);
     return applyMutation([&]() {
         return snow_canvas_commands::setFilterStyle(
             runtimeBinding.engine(), runtimeBinding.viewportHandle(), engineStyle, properties);
@@ -1530,8 +1526,7 @@ bool SnowCanvasWidget::Impl::setCanvasFilterCreationStyle(const SnowCanvasFilter
     if (filterTool != SnowCanvasTool::RectangleFilter && filterTool != SnowCanvasTool::PenFilter) {
         return false;
     }
-    const SnowFilterStyle engineStyle{static_cast<SnowFilterType>(style.type), style.strength,
-                                      style.opacity, style.strokeWidth};
+    const auto engineStyle = snow_canvas_types::toEngineFilterStyle(style);
     const auto result = snow_canvas_commands::setFilterCreationStyle(
         runtimeBinding.engine(), runtimeBinding.viewportHandle(), engineStyle, properties,
         snow_canvas_types::toEngineTool(filterTool));

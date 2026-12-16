@@ -66,6 +66,15 @@ QColor toQColor(const SnowColorRgba8& color) {
     return QColor(color.r, color.g, color.b, color.a);
 }
 
+SnowFilterStyle toEngineFilterStyle(const SnowCanvasFilterStyle& style) {
+    return {static_cast<SnowFilterType>(style.type),
+            style.strength,
+            style.opacity,
+            style.strokeWidth,
+            style.solidFill ? 1u : 0u,
+            toEngineColor(style.solidFillColor)};
+}
+
 SnowColorRgba8 toEngineColor(const QColor& color) {
     const QColor rgba = color.isValid() ? color.toRgb() : QColor(0, 0, 0, 0);
     return SnowColorRgba8{
@@ -785,6 +794,8 @@ SnowCanvasStyleToolbarState toCanvasStyleToolbarState(const SnowStyleToolbarStat
             state.filter_style.strength,
             state.filter_style.opacity,
             state.filter_style.stroke_width,
+            state.filter_style.solid_fill != 0,
+            toQColor(state.filter_style.solid_fill_color),
         },
         state.filter_style_mixed,
         SnowCanvasBrushEraserStyle{state.brush_eraser_style.stroke_width},
@@ -1035,18 +1046,8 @@ bool toEngineStyleDefaults(const SnowCanvasStyleDefaults& defaults,
     engineDefaults.free_draw = toEngineShapeStyle(defaults.freeDraw);
     engineDefaults.rectangle_highlight = toEngineShapeStyle(defaults.rectangleHighlight);
     engineDefaults.pen_highlight = toEngineShapeStyle(defaults.penHighlight);
-    engineDefaults.rectangle_filter = SnowFilterStyle{
-        static_cast<SnowFilterType>(defaults.rectangleFilter.type),
-        defaults.rectangleFilter.strength,
-        defaults.rectangleFilter.opacity,
-        defaults.rectangleFilter.strokeWidth,
-    };
-    engineDefaults.pen_filter = SnowFilterStyle{
-        static_cast<SnowFilterType>(defaults.penFilter.type),
-        defaults.penFilter.strength,
-        defaults.penFilter.opacity,
-        defaults.penFilter.strokeWidth,
-    };
+    engineDefaults.rectangle_filter = toEngineFilterStyle(defaults.rectangleFilter);
+    engineDefaults.pen_filter = toEngineFilterStyle(defaults.penFilter);
     engineDefaults.text = toEngineTextStyle(defaults.text);
     engineDefaults.serial_number = toEngineSerialNumberStyle(defaults.serialNumber);
     engineDefaults.watermark = toEngineWatermarkConfig(defaults.watermark);

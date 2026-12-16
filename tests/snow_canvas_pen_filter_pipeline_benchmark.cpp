@@ -24,6 +24,7 @@ struct Options {
     std::size_t samples = 32'000;
     std::size_t iterations = 120;
     std::string trace = "noisy";
+    std::string paint = "mosaic";
 };
 
 SnowInputEvent pointerEvent(SnowPointerEventType type, double x, double y) {
@@ -69,6 +70,8 @@ Options parseOptions(int argc, char** argv) {
             options.iterations = std::max<std::size_t>(1, std::stoull(value));
         } else if (name == "--trace") {
             options.trace = value;
+        } else if (name == "--paint") {
+            options.paint = value;
         }
     }
     return options;
@@ -98,10 +101,20 @@ double percentile(std::vector<double> values, double fraction) {
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     const Options options = parseOptions(argc, argv);
+    if (options.paint != "mosaic" && options.paint != "solid") {
+        std::cerr << "--paint must be mosaic or solid\n";
+        return 1;
+    }
+    const bool solid = options.paint == "solid";
+    SnowStyleDefaults defaults{};
+    if (snow_runtime_style_defaults_default(&defaults) != SNOW_OK)
+        return 1;
+    defaults.pen_filter.solid_fill = solid;
+    const SnowRuntimeConfig config{&defaults};
     ScopedRuntimeHandle runtime;
     SnowCanvasViewport viewport;
     ScopedChangedViewportList toolChange;
-    if (snow_runtime_create_with_config(nullptr, runtime.outParam()) != SNOW_OK ||
+    if (snow_runtime_create_with_config(&config, runtime.outParam()) != SNOW_OK ||
         !viewport.create(runtime.get(), snow_canvas_viewport::defaultEngineConfig()) ||
         snow_viewport_set_surface_size(runtime.get(), viewport.get(), 1920, 1080) != SNOW_OK ||
         snow_viewport_set_active_tool_ex(runtime.get(), viewport.get(), SNOW_ACTIVE_TOOL_PEN_FILTER,
@@ -192,15 +205,22 @@ int main(int argc, char** argv) {
         }
     }
 
-    const std::uint32_t simplifiedPoints =
-        cache.sceneItemCount() == 0
-            ? 0
-            : cache.sceneItems()[cache.sceneItemCount() - 1].arrow_point_count;
+    if (cache.sceneItemCount() == 0)
+        return 7;
+    const auto& stroke = cache.sceneItems()[cache.sceneItemCount() - 1];
+    if (solid && (stroke.kind != SNOW_SCENE_DISPLAY_ITEM_ARROW || transportedPoints != 0 ||
+                  penMaskAtlas.entryCount() != 0)) {
+        std::cerr << "Solid fill must use the regular stroke renderer without a filter mask\n";
+        return 7;
+    }
     const std::size_t rawSamples = options.samples + options.iterations * 8;
-    std::cout << "trace=" << options.trace << " raw_samples=" << rawSamples
-              << " simplified_points=" << simplifiedPoints << " reduction="
-              << (1.0 - static_cast<double>(simplifiedPoints) / static_cast<double>(rawSamples))
-              << " input_p50_ms=" << percentile(inputTimes, 0.50)
+    std::cout << "trace=" << options.trace << " raw_samples=" << rawSamples;
+    if (!solid) {
+        std::cout << " simplified_points=" << stroke.arrow_point_count << " reduction="
+                  << (1.0 - static_cast<double>(stroke.arrow_point_count) /
+                                static_cast<double>(rawSamples));
+    }
+    std::cout << " paint=" << options.paint << " input_p50_ms=" << percentile(inputTimes, 0.50)
               << " input_p95_ms=" << percentile(inputTimes, 0.95)
               << " cache_p50_ms=" << percentile(cacheTimes, 0.50)
               << " cache_p95_ms=" << percentile(cacheTimes, 0.95)

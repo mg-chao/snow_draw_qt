@@ -770,8 +770,7 @@ bool SnowCanvasRuntimeEditor::setSerialNumberStyleFromToolbar(
 }
 bool SnowCanvasRuntimeEditor::setFilterStyleFromToolbar(const SnowCanvasFilterStyle& style,
                                                         quint32 properties) {
-    const SnowFilterStyle value{static_cast<SnowFilterType>(style.type), style.strength,
-                                style.opacity, style.strokeWidth};
+    const auto value = snow_canvas_types::toEngineFilterStyle(style);
     return m_impl->mutate([&](auto r, auto v, auto changed) {
         return snow_viewport_set_filter_style_ex(r, v, &value, properties, changed);
     });

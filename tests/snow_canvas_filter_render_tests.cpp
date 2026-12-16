@@ -3068,6 +3068,92 @@ void rectangleFilterOutlineIsVisibleOnlyDuringEditing() {
     }
 }
 
+void solidFillMatchesOrdinaryGeometry() {
+    const QSize size(160, 120);
+    const QRectF viewport{QPointF(), QSizeF(size)};
+    QImage base(size, QImage::Format_ARGB32_Premultiplied);
+    base.fill(QColor(46, 83, 129));
+    const QList<CanvasExportSource> sources{{base, viewport}};
+    const auto draw = [](SnowCanvasWidget& canvas, QPointF from, QPointF to) {
+        for (const auto& [type, pos, button, buttons] :
+             {std::tuple{QEvent::MouseButtonPress, from, Qt::LeftButton,
+                         Qt::MouseButtons(Qt::LeftButton)},
+              std::tuple{QEvent::MouseMove, to, Qt::NoButton, Qt::MouseButtons(Qt::LeftButton)},
+              std::tuple{QEvent::MouseButtonRelease, to, Qt::LeftButton,
+                         Qt::MouseButtons(Qt::NoButton)}}) {
+            QMouseEvent event(type, pos, pos, pos, button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(&canvas, &event);
+        }
+    };
+    for (bool pen : {false, true}) {
+        for (const QColor& color : {QColor(Qt::black), QColor(200, 93, 151, 118)}) {
+            const auto paint = [&](bool mosaic) {
+                SnowCanvasRuntime runtime;
+                SnowCanvasWidget canvas(runtime);
+                canvas.resize(size);
+                canvas.show();
+                QApplication::processEvents();
+                require(canvas.setViewportCamera(80, 60, 1) &&
+                            runtime.setAutomaticallySelectNewlyCreatedElements(false),
+                        "prepare Solid fill viewport");
+                if (mosaic) {
+                    require(canvas.setCanvasTool(pen ? SnowCanvasTool::PenFilter
+                                                     : SnowCanvasTool::RectangleFilter) &&
+                                canvas.setCanvasFilterStyle(
+                                    {SnowCanvasFilterType::Mosaic, 0.19, 1, 22, true, color},
+                                    SnowCanvasFilterStylePropertyType |
+                                        SnowCanvasFilterStylePropertyColor |
+                                        SnowCanvasFilterStylePropertyStrokeWidth |
+                                        SnowCanvasFilterStylePropertyStrength),
+                            "configure Solid fill");
+                } else {
+                    SnowCanvasShapeStyle style;
+                    style.fill = pen ? QColor(Qt::transparent) : color;
+                    style.stroke = pen ? color : QColor(Qt::transparent);
+                    style.strokeWidth = pen ? 22 : 0;
+                    require(canvas.setCanvasTool(pen ? SnowCanvasTool::FreeDraw
+                                                     : SnowCanvasTool::Shape) &&
+                                canvas.setCanvasShapeStylePatch(
+                                    style,
+                                    SnowCanvasShapeStylePropertyFillColor |
+                                        SnowCanvasShapeStylePropertyStrokeColor |
+                                        SnowCanvasShapeStylePropertyStrokeWidth |
+                                        (pen ? SnowCanvasShapeStylePropertyOpacity
+                                             : SnowCanvasShapeStylePropertyCornerRadius),
+                                    pen ? SnowCanvasShapeKind::FreeDraw
+                                        : SnowCanvasShapeKind::Rectangle),
+                            "configure ordinary geometry");
+                }
+                draw(canvas, {32, 32}, {128, 88});
+                const auto image = runtime.renderToImage(viewport, size, sources);
+                require(!image.isNull() && image.pixelColor(80, 60) != base.pixelColor(80, 60),
+                        "Solid fill must paint over the backdrop");
+                if (mosaic) {
+                    SnowCanvasRuntime restored;
+                    require(restored.restoreDocumentSession(runtime.serializeDocumentSession()) &&
+                                restored.renderToImage(viewport, size, sources) == image,
+                            "Solid fill survives session restore and export");
+                    require(
+                        canvas.resetEditingState() &&
+                            canvas.setCanvasTool(SnowCanvasTool::RectangleFilter) &&
+                            canvas.setCanvasFilterStyle({SnowCanvasFilterType::Inversion, 1, 1, 22},
+                                                        SnowCanvasFilterStylePropertyType),
+                        "configure overlapping inversion");
+                    draw(canvas, {10, 10}, {148, 110});
+                    auto inverted = runtime.renderToImage(viewport, size, sources);
+                    const auto pixel = image.pixelColor(80, 60);
+                    require(inverted.pixelColor(80, 60) ==
+                                QColor(255 - pixel.red(), 255 - pixel.green(), 255 - pixel.blue()),
+                            "a later effect samples the composited Solid fill pixels");
+                }
+                return image;
+            };
+            require(paint(true) == paint(false),
+                    "Solid fill must match ordinary rectangle and brush pixels");
+        }
+    }
+}
+
 void runtimeExportPreservesOffscreenSourceBoundaries() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
@@ -4413,6 +4499,7 @@ int main(int argc, char** argv) {
         scaledFilteredExportMatchesPreparedBackdrop();
         mappedScaledFilteredExportPreservesTransparentGaps();
         annotatedExportUsesDirectSourceFastPath();
+        solidFillMatchesOrdinaryGeometry();
         runtimeExportPreservesOffscreenSourceBoundaries();
         runtimeExportUsesExactFractionalProjection();
         return 0;
@@ -4511,6 +4598,7 @@ int main(int argc, char** argv) {
     renderWorkspaceClearReleasesCanvasScratch();
     stableRendererFramesReuseOpaqueGaussianWorkspace();
     mosaicReplayRendersEveryFreeDrawChunk();
+    solidFillMatchesOrdinaryGeometry();
     runtimeExportPreservesOffscreenSourceBoundaries();
     runtimeExportUsesExactFractionalProjection();
     explicitRenderPlanValidatesBoundariesAndCrops();

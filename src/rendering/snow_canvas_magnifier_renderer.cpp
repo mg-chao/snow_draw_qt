@@ -676,6 +676,9 @@ void drawCompositedLayers(QPainter& painter, const QList<SourceLayer>& layers,
         static_cast<std::size_t>(scratch.width()) * static_cast<std::size_t>(scratch.height());
     g_magnifierDiagnostics.peakCompositingPixelCount =
         qMax(g_magnifierDiagnostics.peakCompositingPixelCount, scratchPixels);
+    // The final blit disables smoothing on the destination after the first stripe.
+    // Source sampling must keep the lens setting for every stripe.
+    const bool smooth = painter.testRenderHint(QPainter::SmoothPixmapTransform);
     bool compositingStateSaved = false;
     for (qint64 top = pixels.top(); top <= pixels.bottom(); top += stripeHeight) {
         const QRect tile(pixels.left(), static_cast<int>(top), pixels.width(),
@@ -686,6 +689,7 @@ void drawCompositedLayers(QPainter& painter, const QList<SourceLayer>& layers,
         {
             QPainter layersPainter(&scratch);
             snow_canvas_renderer::copyPainterFontAndHints(layersPainter, painter);
+            layersPainter.setRenderHint(QPainter::SmoothPixmapTransform, smooth);
             layersPainter.setCompositionMode(QPainter::CompositionMode_SourceOver);
             layersPainter.setClipRect(QRect(0, 0, tile.width(), tile.height()));
             layersPainter.setWorldTransform(

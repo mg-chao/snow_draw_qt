@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <stdexcept>
 #include <tuple>
 #include <vector>
 
@@ -31,8 +32,7 @@ namespace {
 
 void require(bool condition, const char* message) {
     if (!condition) {
-        std::cerr << message << '\n';
-        std::exit(1);
+        throw std::runtime_error(message);
     }
 }
 
@@ -306,7 +306,8 @@ QImage renderOpacityFixture(const SnowCanvasSceneItem& lens,
         composed.fill(Qt::transparent);
         QPainter layers(&composed);
         layers.setRenderHint(QPainter::Antialiasing, true);
-        layers.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        layers.setRenderHint(QPainter::SmoothPixmapTransform,
+                             lens.magnifier.sharp_magnification == 0);
         layers.setWorldTransform(outer);
         const double scale = lens.magnifier.magnification_factor * info.camera_zoom;
         const QPointF destination(lens.center_x, lens.center_y);
@@ -876,18 +877,20 @@ void patternedMultilayerSamplingPreservesSpanEndpointsAcrossCompositingStripes()
     enlarged.rotation = 0.37;
     enlarged.stroke.a = 0;
     enlarged.opacity = 0.5;
-    snow_canvas_magnifier_renderer::resetDiagnosticsForCurrentThread();
-    const QImage enlargedActual =
-        renderOpacityFixture(enlarged, enlargedSources, 2, QTransform(), full, 0.4,
-                             QPainter::CompositionMode_SourceOver, false);
-    const auto enlargedDiagnostics = snow_canvas_magnifier_renderer::diagnosticsForCurrentThread();
-    require(enlargedDiagnostics.compositedTileCount > 1 &&
-                enlargedDiagnostics.peakCompositingPixelCount <= 65536u,
-            "textured enlarged lenses must exercise internal bounded compositing stripes");
-    require(enlargedActual == renderOpacityFixture(enlarged, enlargedSources, 2, QTransform(), full,
-                                                   0.4, QPainter::CompositionMode_SourceOver, true),
-            "integral enlargement must preserve original texture, limited layer coverage "
-            "and the completed lens mask across internal stripes");
+    for (const bool sharp : {false, true}) {
+        enlarged.magnifier.sharp_magnification = sharp ? 1 : 0;
+        snow_canvas_magnifier_renderer::resetDiagnosticsForCurrentThread();
+        const QImage enlargedActual =
+            renderOpacityFixture(enlarged, enlargedSources, 2, QTransform(), full, 0.4,
+                                 QPainter::CompositionMode_SourceOver, false);
+        const auto stats = snow_canvas_magnifier_renderer::diagnosticsForCurrentThread();
+        require(stats.compositedTileCount > 1 && stats.peakCompositingPixelCount <= 65536u,
+                "textured enlarged lenses must exercise internal bounded compositing stripes");
+        require(enlargedActual == renderOpacityFixture(enlarged, enlargedSources, 2, QTransform(),
+                                                       full, 0.4,
+                                                       QPainter::CompositionMode_SourceOver, true),
+                "smooth and sharp sampling must preserve the texture and mask across stripes");
+    }
 }
 
 void integerProjectionPartialPaintKeepsExactSamples() {
@@ -2274,7 +2277,7 @@ void saveDecorationInspectionSheet() {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
     qputenv("QT_QPA_PLATFORM", QByteArrayLiteral("offscreen"));
     QApplication application(argc, argv);
     if (application.arguments().contains(QStringLiteral("--sampling-only"))) {
@@ -2324,4 +2327,7 @@ int main(int argc, char** argv) {
     exportUsesDirectOriginalSourcesIncludingOutsideCrop();
     inheritedOpacityAppliesToTheCompleteMagnifierSceneItem();
     return 0;
+} catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return EXIT_FAILURE;
 }

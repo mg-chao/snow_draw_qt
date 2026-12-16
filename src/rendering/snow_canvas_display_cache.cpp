@@ -807,8 +807,7 @@ QRegion dirtyRectsToRegion(const SnowDirtyRect* dirtyRects, std::uint32_t dirtyR
     return region;
 }
 
-QRegion dirtyVisualizationRegion(const SnowCanvasDisplayCache& cache, const QRect& clip,
-                                 int paddingPx) {
+QRegion dirtyRegion(const SnowCanvasDisplayCache& cache, const QRect& clip, int paddingPx) {
     return dirtyRectsToRegion(cache.sceneDirtyRects(), cache.sceneDirtyRectCount(), clip,
                               paddingPx) +
            dirtyRectsToRegion(cache.decorationDirtyRects(), cache.decorationDirtyRectCount(), clip,

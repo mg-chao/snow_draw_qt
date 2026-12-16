@@ -226,7 +226,6 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
         sourceRequest.replaceTargetPixels = clearColor.alpha() == 0;
         sourceRequest.cacheNamespace = this;
         sourceRequest.executionPlan = nullptr;
-        sourceRequest.renderPlan = nullptr;
         sourceRequest.diagnostics = nullptr;
         snow_canvas_renderer::renderSceneItems(sourceRequest);
         painter.end();

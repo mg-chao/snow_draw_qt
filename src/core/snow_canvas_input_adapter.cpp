@@ -1,5 +1,6 @@
 #include "snow_canvas_input_adapter.h"
 #include "snow_draw_qt/snow_canvas_cursor.h"
+#include "snow_draw_qt/snow_canvas_wheel_input.h"
 #include "icons/draw_engine_icons.h"
 #include "icon_renderer.h"
 #include "snow_canvas_render_geometry.h"
@@ -210,11 +211,11 @@ SnowInputEvent makeWheelInput(const QWheelEvent& event) {
     input.kind = SNOW_INPUT_EVENT_WHEEL;
     input.wheel.position_x = event.position().x();
     input.wheel.position_y = event.position().y();
-    const QPoint delta = !event.pixelDelta().isNull() ? event.pixelDelta() : event.angleDelta();
+    const bool precise = snow_canvas_wheel::usesPreciseDelta(event);
+    const QPoint delta = precise ? event.pixelDelta() : event.angleDelta();
     input.wheel.delta_x = delta.x();
     input.wheel.delta_y = delta.y();
-    input.wheel.delta_kind =
-        event.pixelDelta().isNull() ? SNOW_WHEEL_DELTA_ANGLE : SNOW_WHEEL_DELTA_PIXEL;
+    input.wheel.delta_kind = precise ? SNOW_WHEEL_DELTA_PIXEL : SNOW_WHEEL_DELTA_ANGLE;
     input.wheel.modifiers = mapModifiers(event.modifiers());
     return input;
 }

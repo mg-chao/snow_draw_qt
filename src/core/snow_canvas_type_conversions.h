@@ -69,11 +69,7 @@ toCanvasStyleToolbarState(const SnowStyleToolbarState& state,
 
 SnowCanvasHistoryState toCanvasHistoryState(const SnowHistoryState& state);
 
-SnowCanvasSnapConfig toCanvasSnapConfig(const SnowSnapConfig& config);
 SnowSnapConfig toEngineSnapConfig(const SnowCanvasSnapConfig& config);
-
-SnowCanvasGridConfig toCanvasGridConfig(const SnowGridConfig& config);
-SnowGridConfig toEngineGridConfig(const SnowCanvasGridConfig& config);
 
 SnowCanvasSpotlightConfig toCanvasSpotlightConfig(const SnowSpotlightConfig& config);
 SnowSpotlightConfig toEngineSpotlightConfig(const SnowCanvasSpotlightConfig& config);

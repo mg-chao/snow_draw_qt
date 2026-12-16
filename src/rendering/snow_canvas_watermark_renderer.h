@@ -8,6 +8,7 @@
 #include <QTransform>
 
 #include <cstddef>
+#include <optional>
 
 namespace snow_canvas_renderer {
 
@@ -67,9 +68,9 @@ class WatermarkPatternRenderer final {
     static void render(QPainter& painter, const WatermarkRenderRequest& request);
 };
 
-void renderWatermark(QPainter& painter, const WatermarkDisplayInfo& displayInfo);
 void renderWatermark(QPainter& painter, const WatermarkDisplayInfo& displayInfo,
-                     const QRectF& renderArea);
+                     std::optional<QRectF> renderArea = std::nullopt,
+                     WatermarkRenderPurpose purpose = WatermarkRenderPurpose::ImageExport);
 
 std::size_t watermarkLayoutCacheBuildCountForCurrentThread();
 std::size_t watermarkDirectFallbackCountForCurrentThread();

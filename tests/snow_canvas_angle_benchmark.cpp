@@ -115,7 +115,7 @@ void run(const char* name, Scenario scenario, int count, bool offscreen, int wid
     QApplication::processEvents();
     require(canvas.setViewportCamera(0, 0, 1), "benchmark uses a fixed canvas camera");
     require(canvas.setCanvasTool(SnowCanvasTool::Angle), "activate angle");
-    auto style = canvas.canvasAngleStyle();
+    auto style = canvas.canvasStyleToolbarState().angleStyle;
     style.strokeWidth = width;
     require(canvas.setCanvasAngleStyle(style), "configure angle width");
     const QPointF a(840, 360), vertex(640, 360), b(640, 160);

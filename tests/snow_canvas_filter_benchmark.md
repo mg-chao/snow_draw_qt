@@ -24,7 +24,6 @@ Configure and build an optimized executable from a Visual Studio x64 developer s
 
 ```powershell
 cmake -S snow_draw_qt -B snow_draw_qt/build-perf `
-  -DSNOW_DRAW_QT_BUILD_DEMO=OFF `
   -DSNOW_DRAW_QT_BUILD_TESTS=ON `
   -DSNOW_DRAW_QT_BUILD_BENCHMARKS=ON
 cmake --build snow_draw_qt/build-perf --config Release `

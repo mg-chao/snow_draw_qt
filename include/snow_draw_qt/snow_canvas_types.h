@@ -849,7 +849,6 @@ struct SnowCanvasStyleToolbarState {
     quint32 shapeStyleMixed = 0;
     SnowCanvasFilterStyle filterStyle;
     quint32 filterStyleMixed = 0;
-    bool canEditArrowText = false;
     SnowCanvasBrushEraserStyle brushEraserStyle;
     SnowCanvasDistanceStyle distanceStyle;
     quint32 distanceStyleMixed = 0;
@@ -865,8 +864,7 @@ struct SnowCanvasStyleToolbarState {
 
 inline bool operator==(const SnowCanvasStyleToolbarState& lhs,
                        const SnowCanvasStyleToolbarState& rhs) {
-    return lhs.canEditArrowText == rhs.canEditArrowText && lhs.source == rhs.source &&
-           lhs.selectedElementCount == rhs.selectedElementCount &&
+    return lhs.source == rhs.source && lhs.selectedElementCount == rhs.selectedElementCount &&
            lhs.shapeStyle == rhs.shapeStyle && lhs.textStyle == rhs.textStyle &&
            lhs.serialNumberStyle == rhs.serialNumberStyle &&
            lhs.textStyleMixed == rhs.textStyleMixed &&
@@ -884,26 +882,6 @@ inline bool operator==(const SnowCanvasStyleToolbarState& lhs,
 
 inline bool operator!=(const SnowCanvasStyleToolbarState& lhs,
                        const SnowCanvasStyleToolbarState& rhs) {
-    return !(lhs == rhs);
-}
-
-struct SnowCanvasSerialNumberToolbarState {
-    bool visible = false;
-    QRectF geometry;
-    bool canDecrease = false;
-    bool canIncrease = false;
-    bool canCreateText = false;
-};
-
-inline bool operator==(const SnowCanvasSerialNumberToolbarState& lhs,
-                       const SnowCanvasSerialNumberToolbarState& rhs) {
-    return lhs.visible == rhs.visible && lhs.geometry == rhs.geometry &&
-           lhs.canDecrease == rhs.canDecrease && lhs.canIncrease == rhs.canIncrease &&
-           lhs.canCreateText == rhs.canCreateText;
-}
-
-inline bool operator!=(const SnowCanvasSerialNumberToolbarState& lhs,
-                       const SnowCanvasSerialNumberToolbarState& rhs) {
     return !(lhs == rhs);
 }
 
@@ -929,11 +907,6 @@ struct SnowCanvasSnapConfig {
 struct SnowCanvasSnapGuideTargets {
     QVector<qreal> verticalXs;
     QVector<qreal> horizontalYs;
-};
-
-struct SnowCanvasGridConfig {
-    bool enabled = false;
-    double size = 20.0;
 };
 
 struct SnowCanvasAutoFilterRegion {

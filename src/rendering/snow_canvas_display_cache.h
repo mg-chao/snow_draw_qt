@@ -170,7 +170,6 @@ QRect dirtyRectToUpdateRect(const SnowDirtyRect& dirtyRect, int paddingPx = 1);
 QRegion dirtyRectsToRegion(const SnowDirtyRect* dirtyRects, std::uint32_t dirtyRectCount,
                            const QRect& clip, int paddingPx = 1);
 
-QRegion dirtyVisualizationRegion(const SnowCanvasDisplayCache& cache, const QRect& clip,
-                                 int paddingPx = 1);
+QRegion dirtyRegion(const SnowCanvasDisplayCache& cache, const QRect& clip, int paddingPx = 1);
 
 } // namespace snow_canvas_display

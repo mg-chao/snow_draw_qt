@@ -82,7 +82,7 @@ void outsideClickCommitsAndDeselects() {
                     mouse(canvas, QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
                 }
                 if (tool == SnowCanvasTool::Arrow)
-                    require(canvas.editSelectedArrowText(), "begin selected arrow label");
+                    key(Qt::Key_Return);
                 else if (tool == SnowCanvasTool::Shape)
                     click({300, 284});
                 else if (tool == SnowCanvasTool::Distance)

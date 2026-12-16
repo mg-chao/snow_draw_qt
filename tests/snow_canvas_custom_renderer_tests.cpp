@@ -8,7 +8,6 @@
 #include "snow_canvas_renderer.h"
 #include "snow_canvas_fill_render.h"
 #include "snow_canvas_watermark_renderer.h"
-#include "snow_canvas_compositor.h"
 #include "snow_canvas_runtime_access.h"
 #include "snow_canvas_runtime_cleanup.h"
 #include "snow_canvas_viewport.h"
@@ -83,10 +82,11 @@ class CursorChangeWidget final : public QWidget {
 };
 
 void customCrosshairFactoryPreservesLayersAndLifecycle() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     require(canvas.setCanvasTool(SnowCanvasTool::Shape), "activate the default crosshair tool");
     require(canvas.cursor().shape() == Qt::CrossCursor,
-            "standalone canvases must retain the platform crosshair");
+            "canvases without a custom factory must retain the platform crosshair");
 
     int factoryCalls = 0;
     canvas.setCrosshairCursorFactory([&](qreal dpr) {
@@ -242,17 +242,15 @@ void opaqueCustomBackgroundSkipsOnlyRedundantCanvasClearing() {
     widget.resize(24, 16);
     SceneDisplayInfo sceneInfo{};
     sceneInfo.clear_color = SnowColorRgba8{12, 34, 56, 255};
-    snow_canvas_compositor::Frame frame;
-    frame.widget = &widget;
-    frame.sceneInfo = &sceneInfo;
-    frame.backgroundRenderer = &renderer;
+    const SnowCanvasCustomRenderer* background = &renderer;
     QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
     const QColor previous(210, 90, 180);
     const auto clear = [&]() {
         image.fill(previous);
         QPainter painter(&image);
         painter.setClipRegion(QRegion(widget.rect()));
-        snow_canvas_compositor::clearSurface(painter, frame);
+        snow_canvas_renderer::clearSurface(painter, widget.rect(), sceneInfo.clear_color,
+                                           background);
     };
     clear();
     require(image.pixelColor(8, 8) == QColor(12, 34, 56),
@@ -265,7 +263,7 @@ void opaqueCustomBackgroundSkipsOnlyRedundantCanvasClearing() {
     clear();
     require(image.pixelColor(8, 8) == QColor(12, 34, 56),
             "losing background coverage must restore canvas clearing immediately");
-    frame.backgroundRenderer = nullptr;
+    background = nullptr;
     clear();
     require(image.pixelColor(8, 8) == QColor(12, 34, 56),
             "ordinary canvases must preserve their clear behavior");
@@ -597,6 +595,32 @@ void sendMouseEvent(SnowCanvasWidget& canvas, QEvent::Type type, const QPointF& 
     QApplication::sendEvent(&canvas, &event);
 }
 
+void canvasLeavesHostShortcutsAndMouseActionsToTheHost() {
+    SnowCanvasRuntime runtime;
+    SnowCanvasWidget canvas(runtime);
+    canvas.resize(240, 160);
+    require(canvas.setCanvasTool(SnowCanvasTool::Select), "select the idle canvas tool");
+    for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+        QKeyEvent key(type, Qt::Key_F4, Qt::NoModifier);
+        QApplication::sendEvent(&canvas, &key);
+        require(!key.isAccepted(), "the canvas must leave F4 available for host shortcuts");
+    }
+
+    canvas.setInteractionEnabled(false);
+    QList<QEvent::Type> events;
+    canvas.setUnhandledMouseHandler([&](QMouseEvent* event) {
+        events.append(event->type());
+        return event->button() == Qt::MiddleButton;
+    });
+    const QPointF point(60, 40);
+    sendMouseEvent(canvas, QEvent::MouseButtonPress, point, Qt::MiddleButton, Qt::MiddleButton);
+    sendMouseEvent(canvas, QEvent::MouseButtonRelease, point, Qt::MiddleButton, Qt::NoButton);
+    sendMouseEvent(canvas, QEvent::MouseButtonDblClick, point, Qt::LeftButton, Qt::LeftButton);
+    require(events == QList<QEvent::Type>{QEvent::MouseButtonPress, QEvent::MouseButtonRelease,
+                                          QEvent::MouseButtonDblClick},
+            "host actions must be delivered once without replaying a double click as a press");
+}
+
 void runtimeExportUsesTheRequestedCanvasOrigin() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
@@ -643,7 +667,8 @@ void runtimeExportUsesTheRequestedCanvasOrigin() {
 }
 
 void customRendererContractIsOrderedAndIsolated() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(64, 64);
     require(canvas.setViewportCamera(10.0, 20.0, 2.0), "camera should update");
 
@@ -684,7 +709,8 @@ void customRendererContractIsOrderedAndIsolated() {
 }
 
 void canvasContentVisibilityPreservesCustomRenderingAndState() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(80, 80);
     canvas.show();
     QApplication::processEvents();
@@ -1047,7 +1073,8 @@ void documentResetClearsElementsAndPreservesViews() {
 }
 
 void coalescedSceneRevisionsInvalidateEveryDirtyRegion() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(240, 120);
     require(canvas.setCanvasTool(SnowCanvasTool::Shape),
             "shape tool should activate for scene invalidation regression setup");
@@ -1106,7 +1133,8 @@ void strokeCursorsUseNativeBitmapsAndRefreshWithStyle() {
                 "brush cursor must retain its crosshair arms");
     }
 
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(200, 200);
     for (const auto tool :
          {SnowCanvasTool::FreeDraw, SnowCanvasTool::PenHighlight, SnowCanvasTool::PenFilter}) {
@@ -1371,12 +1399,6 @@ void filterCreationStylesPreserveWidgetInteraction() {
                 canvas.cursor().hotSpot() == QPoint(24, 24) &&
                 secondView.cursor().hotSpot() == QPoint(24, 24),
             "creation style changes must refresh shared viewport metadata and active cursors");
-    SnowCanvasWidget ownedCanvas;
-    require(
-        ownedCanvas.setCanvasFilterCreationStyle(penStyle, properties, SnowCanvasTool::PenFilter) &&
-            ownedCanvas.setCanvasTool(SnowCanvasTool::PenFilter) &&
-            ownedCanvas.canvasStyleToolbarState().filterStyle == penStyle,
-        "filter creation defaults must also work with a widget-owned runtime");
     auto detachedRuntime = std::make_unique<SnowCanvasRuntime>();
     SnowCanvasWidget detachedCanvas(*detachedRuntime);
     detachedRuntime.reset();
@@ -1416,7 +1438,8 @@ void filterCreationStylesPreservePeerTextDraft() {
 }
 
 void freeDrawContinuationRendersOneStrokeAndActivatedEndpoint() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(240, 200);
     canvas.show();
     QApplication::processEvents();
@@ -1585,7 +1608,8 @@ void serialToolbarGlyphsMatchTheirApprovedGeometry() {
                 staticPack->entryCount == 4,
             "draw-engine pack should contain its cursor and three toolbar glyphs");
 
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     auto* button =
         canvas.findChild<QToolButton*>(QStringLiteral("snowSerialNumberToolbarIncreaseButton"));
     require(button && button->iconSize() == QSize(14, 14), "sequence controls use a 14 pixel icon");
@@ -1610,7 +1634,8 @@ void serialToolbarGlyphsMatchTheirApprovedGeometry() {
 }
 
 void serialToolbarRoundsItsSurfaceAndShowsPointerFeedback() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(240, 180);
     canvas.show();
     QApplication::processEvents();
@@ -1732,12 +1757,11 @@ void serialToolbarRoundsItsSurfaceAndShowsPointerFeedback() {
     customPalette.setColor(QPalette::Button, customFace);
     customPalette.setColor(QPalette::ButtonText, QColor(234, 212, 178));
     canvas.setPalette(customPalette);
-    const auto darkConfig = adqt::theme::defaultThemeConfig(adqt::theme::ThemeScheme::Dark);
-    checkFeedback(customFace, adqt::theme::resolveThemeValues(darkConfig));
+    checkFeedback(customFace, themes.resolveTheme(&canvas));
     const QPoint corner = toolbar->pos();
     pointer(QEvent::MouseButtonPress, corner, Qt::LeftButton, Qt::LeftButton);
     pointer(QEvent::MouseButtonRelease, corner, Qt::LeftButton);
-    require(!canvas.serialNumberToolbarState().visible,
+    require(!toolbar->isVisible() && canvas.canvasStyleToolbarState().selectedElementCount == 0,
             "clicking the transparent corner reaches the canvas and deselects the badge");
 }
 
@@ -1828,6 +1852,7 @@ int main(int argc, char** argv) {
     filterCreationStylesPreservePeerTextDraft();
     rotationHandleCursorMatchesTheReferencePlatformBehavior();
     customRendererContractIsOrderedAndIsolated();
+    canvasLeavesHostShortcutsAndMouseActionsToTheHost();
     runtimeExportUsesTheRequestedCanvasOrigin();
     canvasContentVisibilityPreservesCustomRenderingAndState();
     documentResetClearsElementsAndPreservesViews();

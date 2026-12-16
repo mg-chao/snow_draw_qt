@@ -29,11 +29,11 @@ void mouse(SnowCanvasWidget& canvas, QEvent::Type type, QPointF point, Qt::Mouse
 }
 double percentile(std::vector<double> values, double fraction) {
     std::sort(values.begin(), values.end());
-    return values[std::min(values.size() - 1,
-                           static_cast<std::size_t>(std::ceil(values.size() * fraction) - 1))];
+    const double rank = std::ceil(static_cast<double>(values.size()) * fraction);
+    return values[std::min(values.size() - 1, static_cast<std::size_t>(rank - 1))];
 }
 double mean(const std::vector<double>& values) {
-    return std::accumulate(values.begin(), values.end(), 0.0) / values.size();
+    return std::accumulate(values.begin(), values.end(), 0.0) / static_cast<double>(values.size());
 }
 void addDistances(SnowCanvasRuntime& runtime, int count, bool offscreen, bool bare = false) {
     for (int base = 0; base < count; base += 200) {
@@ -63,7 +63,7 @@ void interaction(const char* name, int width, int count, bool offscreen, bool sa
     canvas.resize(1280, 720);
     canvas.show();
     QApplication::processEvents();
-    auto style = canvas.canvasDistanceStyle();
+    auto style = canvas.canvasStyleToolbarState().distanceStyle;
     style.strokeWidth = width;
     require(canvas.setCanvasDistanceStyle(style), "distance style");
     require(canvas.setCanvasTool(arrowTool ? SnowCanvasTool::Arrow : SnowCanvasTool::Distance),

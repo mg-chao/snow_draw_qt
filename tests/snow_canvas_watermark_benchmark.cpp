@@ -637,7 +637,8 @@ std::optional<Result> runCommitWorkflow(const Options& options, std::string& err
 }
 
 std::optional<Result> runPreviewBurstWorkflow(const Options& options, std::string& error) {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     int appliedCount = 0;
     QObject::connect(&canvas, &SnowCanvasWidget::watermarkPreviewApplied,
                      [&appliedCount]() { ++appliedCount; });
@@ -690,7 +691,7 @@ std::optional<Result> runPreviewPaintWorkflow(const Options& options, int width,
     SnowCanvasWidget canvas(runtime);
     canvas.resize(width, height);
     if (watermarkArea.isValid() && !watermarkArea.isEmpty()) {
-        canvas.setWatermarkRenderArea(watermarkArea);
+        canvas.setDecorationRenderAreas({watermarkArea, std::nullopt});
     }
     QCoreApplication::processEvents(QEventLoop::AllEvents);
     QImage image(width, height, QImage::Format_ARGB32_Premultiplied);
@@ -1197,7 +1198,7 @@ std::vector<Scenario> makeScenarios() {
                 [](int sequence, SnowCanvasWidget& canvas) {
                     const QRectF area = (sequence & 1) != 0 ? QRectF(-480.0, -270.0, 960.0, 540.0)
                                                             : QRectF(-720.0, -405.0, 1440.0, 810.0);
-                    canvas.setWatermarkRenderArea(area);
+                    canvas.setDecorationRenderAreas({area, std::nullopt});
                     return true;
                 },
                 error);

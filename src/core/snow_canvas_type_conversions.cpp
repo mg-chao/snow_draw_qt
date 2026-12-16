@@ -789,7 +789,6 @@ SnowCanvasStyleToolbarState toCanvasStyleToolbarState(const SnowStyleToolbarStat
             state.filter_style.stroke_width,
         },
         state.filter_style_mixed,
-        false,
         SnowCanvasBrushEraserStyle{state.brush_eraser_style.stroke_width},
         toCanvasDistanceStyle(state.distance_style),
         state.distance_style_mixed,
@@ -810,22 +809,6 @@ SnowCanvasHistoryState toCanvasHistoryState(const SnowHistoryState& state) {
     };
 }
 
-SnowCanvasSnapConfig toCanvasSnapConfig(const SnowSnapConfig& config) {
-    return SnowCanvasSnapConfig{
-        fromFlag(config.enabled),
-        fromFlag(config.enable_point_snaps),
-        fromFlag(config.enable_gap_snaps),
-        fromFlag(config.show_guides),
-        fromFlag(config.show_gap_size),
-        config.distance,
-        toQColor(config.line_color),
-        config.line_width,
-        config.marker_size,
-        config.gap_dash_length,
-        config.gap_dash_gap,
-    };
-}
-
 SnowSnapConfig toEngineSnapConfig(const SnowCanvasSnapConfig& config) {
     SnowSnapConfig engineConfig{};
     engineConfig.enabled = toFlag(config.enabled);
@@ -839,20 +822,6 @@ SnowSnapConfig toEngineSnapConfig(const SnowCanvasSnapConfig& config) {
     engineConfig.marker_size = config.markerSize;
     engineConfig.gap_dash_length = config.gapDashLength;
     engineConfig.gap_dash_gap = config.gapDashGap;
-    return engineConfig;
-}
-
-SnowCanvasGridConfig toCanvasGridConfig(const SnowGridConfig& config) {
-    return SnowCanvasGridConfig{
-        fromFlag(config.enabled),
-        config.size,
-    };
-}
-
-SnowGridConfig toEngineGridConfig(const SnowCanvasGridConfig& config) {
-    SnowGridConfig engineConfig{};
-    engineConfig.enabled = toFlag(config.enabled);
-    engineConfig.size = config.size;
     return engineConfig;
 }
 

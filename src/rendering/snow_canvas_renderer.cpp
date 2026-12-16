@@ -2296,6 +2296,13 @@ namespace {
 void renderSceneItemsImpl(const SceneRenderRequest& request);
 }
 
+void clearSurface(QPainter& painter, const QRect& widgetRect, const SnowColorRgba8& color,
+                  const SnowCanvasCustomRenderer* renderer) {
+    const QRect exposed = painter.clipRegion().boundingRect().intersected(widgetRect);
+    if (!exposed.isEmpty() && (!renderer || !renderer->coversWidgetRect(exposed)))
+        painter.fillRect(exposed, toQColor(color));
+}
+
 QColor toQColor(const SnowColorRgba8& color) {
     return QColor(color.r, color.g, color.b, color.a);
 }
@@ -2560,10 +2567,8 @@ const SceneExecutionPlan& resolveExecutionPlan(const SceneRenderRequest& request
     if (request.displayCache != nullptr) {
         return request.displayCache->executionPlan(dpr);
     }
-    const auto runs = request.renderPlan != nullptr
-                          ? *request.renderPlan
-                          : buildUnculledRenderPlan(request.sceneItems, request.sceneItemCount,
-                                                    *request.displayInfo, dpr);
+    const auto runs = buildUnculledRenderPlan(request.sceneItems, request.sceneItemCount,
+                                              *request.displayInfo, dpr);
     prepareExecutionPlan(local, request.sceneItems, request.sceneItemCount, *request.displayInfo,
                          dpr, runs, 0);
     return local;
@@ -3770,28 +3775,6 @@ void renderOverlayItems(QPainter& painter, const OverlayDisplayInfo& displayInfo
         }
         drawOverlayItem(painter, displayInfo, item);
     }
-}
-
-void drawDirtyRectOverlay(QPainter& painter, const SnowDirtyRect* dirtyRects,
-                          std::uint32_t dirtyRectCount, const QColor& stroke, const QColor& fill,
-                          int paddingPx) {
-    painter.save();
-    QPen pen(stroke, 1.5);
-    pen.setStyle(Qt::DashLine);
-    painter.setPen(pen);
-    painter.setBrush(fill);
-    if (dirtyRects == nullptr) {
-        painter.restore();
-        return;
-    }
-    for (std::uint32_t index = 0; index < dirtyRectCount; ++index) {
-        const SnowDirtyRect& dirtyRect = dirtyRects[index];
-        const QRect drawRect = snow_canvas_display::dirtyRectToUpdateRect(dirtyRect, paddingPx);
-        if (!drawRect.isEmpty()) {
-            painter.drawRect(drawRect.adjusted(0, 0, -1, -1));
-        }
-    }
-    painter.restore();
 }
 
 } // namespace snow_canvas_renderer

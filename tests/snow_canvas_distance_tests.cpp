@@ -95,7 +95,7 @@ void inlineDistanceOpeningDragSelectsDigits() {
                 SnowCanvasRuntime runtime;
                 SnowCanvasWidget canvas(runtime);
                 prepare(canvas);
-                auto style = canvas.canvasDistanceStyle();
+                auto style = canvas.canvasStyleToolbarState().distanceStyle;
                 style.decimalPlaces = 3;
                 require(canvas.setCanvasDistanceStyle(style), "set drag-selection precision");
                 drag(canvas);
@@ -145,7 +145,7 @@ void inlineDistanceValuesKeepTheirOwnerAndControls() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     prepare(canvas);
-    auto style = canvas.canvasDistanceStyle();
+    auto style = canvas.canvasStyleToolbarState().distanceStyle;
     style.decimalPlaces = 3;
     require(canvas.setCanvasDistanceStyle(style), "set distance precision");
     drag(canvas);
@@ -216,7 +216,7 @@ void inlineDistanceValuesKeepTheirOwnerAndControls() {
     require(!canvas.hasActiveTextEditing(), "unit click retains annotation selection behavior");
     click(canvas, {180, 180});
     replaceValue(canvas, QStringLiteral("40"));
-    style = canvas.canvasDistanceStyle();
+    style = canvas.canvasStyleToolbarState().distanceStyle;
     style.unit = SnowCanvasDistanceUnit::Mm;
     require(canvas.setCanvasDistanceStyle(style, SnowCanvasDistanceStylePropertyUnit),
             "change unit from distance controls");
@@ -270,7 +270,8 @@ void inlineDistanceZoomInputAndLifecycle() {
             "pasted trailing newlines are rejected");
     replaceValue(canvas, QStringLiteral("50"));
     canvas.setInteractionEnabled(false);
-    require(!canvas.hasActiveTextEditing() && canvas.canvasDistanceStyle().factor == 1.0,
+    require(!canvas.hasActiveTextEditing() &&
+                canvas.canvasStyleToolbarState().distanceStyle.factor == 1.0,
             "disabling interaction cancels the numeric draft");
     canvas.setInteractionEnabled(true);
     click(canvas, {270, 180});
@@ -293,7 +294,7 @@ void inlineDistanceImePreeditIsPublishedWithoutCommitting() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     prepare(canvas);
-    auto style = canvas.canvasDistanceStyle();
+    auto style = canvas.canvasStyleToolbarState().distanceStyle;
     style.decimalPlaces = 3;
     require(canvas.setCanvasDistanceStyle(style), "set IME distance precision");
     drag(canvas);
@@ -547,7 +548,7 @@ void gesturesAndDerivedLabels() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     prepare(canvas);
-    auto style = canvas.canvasDistanceStyle();
+    auto style = canvas.canvasStyleToolbarState().distanceStyle;
     require(style.strokeWidth == 2 && style.factor == 1 &&
                 style.unit == SnowCanvasDistanceUnit::Cm && style.decimalPlaces == 0 &&
                 style.endpointStyle == SnowCanvasArrowhead::Bar,
@@ -575,7 +576,7 @@ void gesturesAndDerivedLabels() {
     require(canvas.canvasStyleToolbarState().source ==
                 SnowCanvasStyleToolbarSource::SelectedDistance,
             "new distance exposes its own selected settings");
-    style = canvas.canvasDistanceStyle();
+    style = canvas.canvasStyleToolbarState().distanceStyle;
     style.stroke = QColor(20, 40, 80);
     style.strokeWidth = 4;
     require(canvas.commitStyleEdit(
@@ -596,7 +597,8 @@ void gesturesAndDerivedLabels() {
                 20,
         "undo restores owner and label styling together");
     require(canvas.redo(), "redo distance style");
-    require(!canvas.editSelectedArrowText(), "generated distance label cannot be edited");
+    key(canvas, Qt::Key_Return);
+    require(!canvas.hasActiveTextEditing(), "generated distance label cannot be edited");
     mouse(canvas, QEvent::MouseButtonDblClick, {200, 180}, Qt::LeftButton, Qt::LeftButton);
     require(!canvas.hasActiveTextEditing(), "double click keeps the generated label read-only");
     const auto before = runtime.serializeDocumentSession();
@@ -679,7 +681,7 @@ void cancellationAndValidation() {
     require(!canvas.setDistanceCreationPixelScale({0, 1}) &&
                 !canvas.setDistanceCreationPixelScale({std::numeric_limits<double>::infinity(), 1}),
             "invalid pixel scales fail");
-    auto style = canvas.canvasDistanceStyle();
+    auto style = canvas.canvasStyleToolbarState().distanceStyle;
     style.factor = 0;
     require(!canvas.setCanvasDistanceStyle(style), "invalid distance factor fails");
     style.factor = 0.01;
@@ -748,7 +750,7 @@ void labelsRenderAtTheCenterWithoutWrapping() {
         SnowCanvasRuntime runtime;
         SnowCanvasWidget canvas(runtime);
         prepare(canvas);
-        auto style = canvas.canvasDistanceStyle();
+        auto style = canvas.canvasStyleToolbarState().distanceStyle;
         style.stroke = QColor(245, 34, 45);
         style.decimalPlaces = 3;
         require(canvas.setCanvasDistanceStyle(style), "configure rendered distance label");

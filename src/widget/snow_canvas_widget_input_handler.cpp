@@ -1,6 +1,5 @@
 #include "snow_canvas_widget_input_handler.h"
 
-#include "snow_canvas_event_flow.h"
 #include "snow_canvas_interaction.h"
 #include "snow_canvas_cursor_controller.h"
 
@@ -73,8 +72,7 @@ SnowCanvasWidgetInputHandler::dispatch(QEvent* event, const Context& context,
                                        const SnowInputEvent& input) {
     DispatchResult result;
     result.process = process(context, input);
-    if (!snow_canvas_event_flow::shouldAcceptInputResult(result.process.success,
-                                                         result.process.output)) {
+    if (!result.process.success || result.process.output.consumed == 0) {
         return result;
     }
     if (event != nullptr) {

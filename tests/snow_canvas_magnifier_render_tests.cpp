@@ -8,6 +8,7 @@
 #include "snow_canvas_viewport.h"
 #include "snow_canvas_widget_selection_hit_testing.h"
 #include "snow_draw_qt/snow_canvas_custom_renderer.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_draw_qt/snow_canvas_widget.h"
 
 #include <QApplication>
@@ -1201,7 +1202,8 @@ class OriginalImageRenderer final : public SnowCanvasCustomRenderer {
 };
 
 void liveWidgetRetainsOriginalSourcesWithoutFilters() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(200, 140);
     OriginalImageRenderer renderer;
     canvas.setCustomRenderer(&renderer);
@@ -1647,10 +1649,10 @@ void gradientUsesStrokeColorAndCombinedOpacity() {
             for (const int x : {60, 75, 90}) {
                 const QRgb sample = output.pixel(x, 70);
                 const double fraction = (x + 0.5 - 35.0) / 95.0;
-                const int expected =
-                    qRound(stroke.a * (0.16 + 0.26 * fraction) * 0.7 * callerOpacity);
+                const double gradientOpacity = 0.08 + (0.27 - 0.08) * fraction;
+                const int expected = qRound(stroke.a * gradientOpacity * 0.7 * callerOpacity);
                 require(qAbs(qAlpha(sample) - expected) <= 2 && qAlpha(sample) > previousAlpha,
-                        "gradient opacity must increase from 16% to 42% and multiply every alpha");
+                        "gradient opacity must increase from 8% to 27% and multiply every alpha");
                 previousAlpha = qAlpha(sample);
                 require(qAbs(qRed(sample) - qRound(stroke.r * qAlpha(sample) / 255.0)) <= 1 &&
                             qAbs(qGreen(sample) - qRound(stroke.g * qAlpha(sample) / 255.0)) <= 1 &&
@@ -2278,6 +2280,7 @@ int main(int argc, char** argv) {
     if (application.arguments().contains(QStringLiteral("--sampling-only"))) {
         sharpMagnificationKeepsSourcePixelEdges();
         filterCachesInvalidateMagnifierDecorationsAndSampling();
+        liveWidgetRetainsOriginalSourcesWithoutFilters();
         exportUsesDirectOriginalSourcesIncludingOutsideCrop();
         return 0;
     }

@@ -7,8 +7,7 @@
 namespace snow_canvas_state {
 
 bool Changes::any() const {
-    return activeToolChanged || styleToolbarChanged || historyChanged || snapConfigChanged ||
-           gridConfigChanged;
+    return activeToolChanged || styleToolbarChanged || historyChanged;
 }
 
 bool colorsEqual(const SnowColorRgba8& lhs, const SnowColorRgba8& rhs) {
@@ -144,19 +143,6 @@ bool historyStatesEqual(const SnowHistoryState& lhs, const SnowHistoryState& rhs
     return lhs.can_undo == rhs.can_undo && lhs.can_redo == rhs.can_redo;
 }
 
-bool snapConfigsEqual(const SnowSnapConfig& lhs, const SnowSnapConfig& rhs) {
-    return lhs.enabled == rhs.enabled && lhs.enable_point_snaps == rhs.enable_point_snaps &&
-           lhs.enable_gap_snaps == rhs.enable_gap_snaps && lhs.show_guides == rhs.show_guides &&
-           lhs.show_gap_size == rhs.show_gap_size && lhs.distance == rhs.distance &&
-           colorsEqual(lhs.line_color, rhs.line_color) && lhs.line_width == rhs.line_width &&
-           lhs.marker_size == rhs.marker_size && lhs.gap_dash_length == rhs.gap_dash_length &&
-           lhs.gap_dash_gap == rhs.gap_dash_gap;
-}
-
-bool gridConfigsEqual(const SnowGridConfig& lhs, const SnowGridConfig& rhs) {
-    return lhs.enabled == rhs.enabled && lhs.size == rhs.size;
-}
-
 Changes diffSnapshots(const Snapshot& previous, const Snapshot& next) {
     return Changes{
         previous.activeTool != next.activeTool,
@@ -165,8 +151,6 @@ Changes diffSnapshots(const Snapshot& previous, const Snapshot& next) {
             !watermarkConfigsEqual(previous.watermarkConfig, next.watermarkConfig) ||
             !spotlightConfigsEqual(previous.spotlightConfig, next.spotlightConfig),
         !historyStatesEqual(previous.historyState, next.historyState),
-        !snapConfigsEqual(previous.snapConfig, next.snapConfig),
-        !gridConfigsEqual(previous.gridConfig, next.gridConfig),
     };
 }
 
@@ -195,13 +179,6 @@ bool readSnapshot(SnowRuntime runtime, SnowViewport viewport, Snapshot* outSnaps
     if (snow_runtime_get_history_state(runtime, &snapshot.historyState) != SNOW_OK) {
         return false;
     }
-    if (snow_viewport_get_snap_config(runtime, viewport, &snapshot.snapConfig) != SNOW_OK) {
-        return false;
-    }
-    if (snow_viewport_get_grid_config(runtime, viewport, &snapshot.gridConfig) != SNOW_OK) {
-        return false;
-    }
-
     *outSnapshot = snapshot;
     return true;
 }
@@ -212,11 +189,6 @@ const Snapshot& Store::snapshot() const {
 
 void Store::reset() {
     m_snapshot = Snapshot{};
-}
-
-void Store::applyEngineConfigDefaults(const SnowEngineConfig& config) {
-    m_snapshot.snapConfig = config.snap;
-    m_snapshot.gridConfig = config.grid;
 }
 
 bool Store::refresh(SnowRuntime runtime, SnowViewport viewport, Changes* outChanges) {

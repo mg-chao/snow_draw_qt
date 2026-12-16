@@ -15,12 +15,6 @@ struct MutationResult {
     ScopedChangedViewportList changedViewports;
 };
 
-struct PairedMutationResult {
-    bool success = false;
-    ScopedChangedViewportList firstChangedViewports;
-    ScopedChangedViewportList secondChangedViewports;
-};
-
 struct CreateSerialNumberTextResult {
     bool success = false;
     ScopedChangedViewportList changedViewports;
@@ -150,12 +144,8 @@ MutationResult setSerialNumberStylePatch(SnowRuntime runtime, SnowViewport viewp
                                          std::uint32_t properties);
 MutationResult setSerialNumberStyle(SnowRuntime runtime, SnowViewport viewport,
                                     const SnowSerialNumberStyle& style);
-PairedMutationResult setSnapConfig(SnowRuntime runtime, SnowViewport viewport,
-                                   SnowSnapConfig config);
 MutationResult setSnapGuideTargets(SnowRuntime runtime, SnowViewport viewport,
                                    const double* verticalXs, size_t verticalCount,
                                    const double* horizontalYs, size_t horizontalCount);
-PairedMutationResult setGridConfig(SnowRuntime runtime, SnowViewport viewport,
-                                   SnowGridConfig config);
 
 } // namespace snow_canvas_commands

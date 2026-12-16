@@ -1290,8 +1290,6 @@ void widgetLifecycle() {
                 .value(QStringLiteral("text_element_id"))
                 .isObject(),
             "committed label has persisted ownership");
-    require(canvas.canvasStyleToolbarState().canEditArrowText,
-            "selected arrow exposes edit action");
     require(canvas.undo(), "undo label creation");
     require(records(runtime, QStringLiteral("Text")).isEmpty(), "one undo removes the label");
     require(records(runtime, QStringLiteral("Arrow")).size() == 1, "undo preserves arrow");
@@ -1307,13 +1305,15 @@ void widgetLifecycle() {
                 QStringLiteral("replacement"),
             "Escape commits existing label edits");
     require(canvas.undo(), "restore original label after checking Escape");
-    require(canvas.editSelectedArrowText(), "reopen label for explicit cancellation");
+    key(canvas, Qt::Key_Return);
+    require(canvas.hasActiveTextEditing(), "reopen label for explicit cancellation");
     require(canvas.cancelActiveTextEditing(), "explicit cancellation ends the draft");
     require(payload(runtime, QStringLiteral("Text")).value(QStringLiteral("text")) ==
                 text.value(QStringLiteral("text")),
             "cancelling existing label restores original text");
     const auto ownerStyle = payload(runtime, QStringLiteral("Arrow"));
-    require(canvas.editSelectedArrowText(), "open label style editing");
+    key(canvas, Qt::Key_Return);
+    require(canvas.hasActiveTextEditing(), "open label style editing");
     auto style = canvas.canvasStyleToolbarState().textStyle;
     style.color = QColor(194, 36, 62);
     style.fontSize = 36.0;
@@ -1328,7 +1328,8 @@ void widgetLifecycle() {
     require(canvas.undo(), "undo label style and measured layout together");
     require(payload(runtime, QStringLiteral("Text")) == text,
             "style undo restores exact original label");
-    require(canvas.editSelectedArrowText(), "public action opens existing label");
+    key(canvas, Qt::Key_Return);
+    require(canvas.hasActiveTextEditing(), "Enter opens the existing label");
     key(canvas, Qt::Key_A, Qt::ControlModifier);
     key(canvas, Qt::Key_Backspace);
     key(canvas, Qt::Key_Return, Qt::ControlModifier);
@@ -1376,7 +1377,8 @@ void arrowLabelWheelChangesFontSizeWhileSelecting() {
             initialFontSize + 1.0,
         "wheel-adjusted arrow label font size commits");
 
-    require(canvas.editSelectedArrowText(), "reopen the committed arrow label");
+    key(canvas, Qt::Key_Return);
+    require(canvas.hasActiveTextEditing(), "reopen the committed arrow label");
     wheel(-120);
     key(canvas, Qt::Key_Return, Qt::ControlModifier);
     require(
@@ -1617,7 +1619,8 @@ void sharedViewsAndLongOffscreenText() {
     key(canvas, Qt::Key_A, Qt::NoModifier, original);
     key(canvas, Qt::Key_Return, Qt::ControlModifier);
     require(canvas.setViewportCamera(10000.0, 10000.0, 0.7), "pan label outside scene cache");
-    require(canvas.editSelectedArrowText(), "reopen complete offscreen label");
+    key(canvas, Qt::Key_Return);
+    require(canvas.hasActiveTextEditing(), "reopen complete offscreen label");
     key(canvas, Qt::Key_End, Qt::ControlModifier);
     key(canvas, Qt::Key_A, Qt::NoModifier, QStringLiteral("END"));
     key(canvas, Qt::Key_Return, Qt::ControlModifier);

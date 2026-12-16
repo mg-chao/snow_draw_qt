@@ -970,25 +970,19 @@ void WatermarkPatternRenderer::render(QPainter& painter, const WatermarkRenderRe
     painter.restore();
 }
 
-void renderWatermark(QPainter& painter, const WatermarkDisplayInfo& displayInfo) {
-    renderWatermark(painter, displayInfo,
-                    QRectF(0.0, 0.0, displayInfo.surface_width, displayInfo.surface_height));
-}
-
 void renderWatermark(QPainter& painter, const WatermarkDisplayInfo& displayInfo,
-                     const QRectF& renderArea) {
+                     std::optional<QRectF> renderArea, WatermarkRenderPurpose purpose) {
+    const QRectF surface(0.0, 0.0, displayInfo.surface_width, displayInfo.surface_height);
     WatermarkPatternRenderer::render(
-        painter, WatermarkRenderRequest{
-                     displayInfo,
-                     QRectF(0.0, 0.0, displayInfo.surface_width, displayInfo.surface_height),
-                     renderArea,
-                     painter.hasClipping() ? painter.clipRegion()
-                                           : QRegion(QRectF(0.0, 0.0, displayInfo.surface_width,
-                                                            displayInfo.surface_height)
-                                                         .toAlignedRect()),
-                     painter.deviceTransform(),
-                     WatermarkRenderPurpose::ImageExport,
-                 });
+        painter,
+        WatermarkRenderRequest{
+            displayInfo,
+            surface,
+            renderArea.value_or(surface),
+            painter.hasClipping() ? painter.clipRegion() : QRegion(surface.toAlignedRect()),
+            painter.deviceTransform(),
+            purpose,
+        });
 }
 
 std::size_t watermarkLayoutCacheBuildCountForCurrentThread() {

@@ -120,37 +120,40 @@ void wheelAccumulationPublishesCompletedCreationEdits() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     prepare(canvas);
-    canvas.setWheelZoomEnabled(false);
     const auto camera = canvas.canvasToViewTransform();
-    const auto initial = canvas.canvasMagnifierStyle();
+    const auto initial = canvas.canvasStyleToolbarState().magnifierStyle;
     std::vector<SnowCanvasMagnifierEdit> commits;
     observeWheelCommits(canvas, commits);
     for (int i = 0; i < 9; ++i)
         require(wheel(canvas, 10, 0, Qt::NoModifier, true), "precise native wheels are consumed");
-    require(canvas.canvasMagnifierStyle() == initial && commits.empty(),
+    require(canvas.canvasStyleToolbarState().magnifierStyle == initial && commits.empty(),
             "partial precise input neither changes defaults nor publishes a user edit");
     require(wheel(canvas, 10, 0, Qt::NoModifier, true) &&
-                canvas.canvasMagnifierStyle().factor == 2.1 && commits.size() == 1 &&
-                commits.back().target == SnowCanvasStyleEditTarget::Creation,
-            "one hundred precise pixels commit one creation factor step with zoom disabled");
-    require(wheel(canvas, 250) && canvas.canvasMagnifierStyle().factor == 2.3 &&
-                wheel(canvas, 50) && canvas.canvasMagnifierStyle().factor == 2.4 &&
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1 &&
+                commits.size() == 1 && commits.back().target == SnowCanvasStyleEditTarget::Creation,
+            "one hundred precise pixels commit one creation factor step without moving the camera");
+    require(wheel(canvas, 250) && canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.3 &&
+                wheel(canvas, 50) &&
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.4 &&
                 commits.size() == 3,
             "large input keeps its remainder across completed factor commits");
     auto expected = initial;
     expected.factor = 2.4;
-    require(canvas.canvasMagnifierStyle() == expected && canvas.canvasToViewTransform() == camera &&
-                !canvas.canvasHistoryState().canUndo,
+    require(canvas.canvasStyleToolbarState().magnifierStyle == expected &&
+                canvas.canvasToViewTransform() == camera && !canvas.canvasHistoryState().canUndo,
             "creation factor wheels preserve other properties, camera and document history");
 
-    require(canvas.setCanvasMagnifierStyle(initial, SnowCanvasMagnifierStylePropertyFactor),
+    require(canvas.applyStyleEdit(SnowCanvasMagnifierEdit{initial,
+                                                          SnowCanvasMagnifierStylePropertyFactor,
+                                                          SnowCanvasStyleEditTarget::Creation}),
             "restore creation factor for fractional-angle input");
     const auto commitCount = commits.size();
     for (int i = 0; i < 5; ++i)
         require(wheel(canvas, 0, 20), "fractional angle wheels are consumed");
-    require(canvas.canvasMagnifierStyle().factor == 2.0 && commits.size() == commitCount,
+    require(canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.0 &&
+                commits.size() == commitCount,
             "fractional angle input waits for a complete notch");
-    require(wheel(canvas, 0, 20) && canvas.canvasMagnifierStyle().factor == 2.1 &&
+    require(wheel(canvas, 0, 20) && canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1 &&
                 commits.size() == commitCount + 1,
             "one hundred twenty angle units commit one factor step");
 }
@@ -161,7 +164,6 @@ void selectedWheelEditsRememberDefaultsAndPublishUndoableFactors() {
     prepare(canvas);
     drag(canvas, {220, 160}, {300, 220});
     selectMagnifier(canvas);
-    canvas.setWheelZoomEnabled(false);
     const auto original = magnifier(runtime);
     const auto camera = canvas.canvasToViewTransform();
     std::vector<SnowCanvasMagnifierEdit> commits;
@@ -174,10 +176,10 @@ void selectedWheelEditsRememberDefaultsAndPublishUndoableFactors() {
                 canvas.canvasToViewTransform() == camera,
             "completed selected wheels publish selected factor edits without moving the camera");
     require(canvas.undo() && magnifier(runtime) == original && canvas.redo() &&
-                canvas.canvasMagnifierStyle().factor == 2.1,
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1,
             "the completed selected factor step is independently undoable and redoable");
     require(canvas.resetEditingState() && canvas.setCanvasTool(SnowCanvasTool::Magnifier) &&
-                canvas.canvasMagnifierStyle().factor == 2.1,
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1,
             "selected factor wheels remember future magnifier defaults across history");
 }
 
@@ -190,7 +192,7 @@ void wheelCommitsPreserveTheirTargetWhenObserversDeleteTheCanvas() {
             drag(*canvas, {220, 160}, {300, 220});
             selectMagnifier(*canvas);
         }
-        const auto original = canvas->canvasMagnifierStyle();
+        const auto original = canvas->canvasStyleToolbarState().magnifierStyle;
         auto expected = original;
         expected.factor += 0.1;
         SnowCanvasStyleDefaults remembered;
@@ -215,7 +217,7 @@ void wheelCommitsPreserveTheirTargetWhenObserversDeleteTheCanvas() {
                 "wheel commits remember the factor and stop when an observer deletes the canvas");
         SnowCanvasWidget survivor(runtime);
         require(survivor.resetEditingState() && survivor.setCanvasTool(SnowCanvasTool::Magnifier) &&
-                    survivor.canvasMagnifierStyle() == expected,
+                    survivor.canvasStyleToolbarState().magnifierStyle == expected,
                 "both wheel targets retain future defaults after the edited canvas is deleted");
     }
 }
@@ -227,11 +229,13 @@ void wheelPublishesHomogenizedSelectionAtTheFactorLimit() {
     drag(canvas, {220, 160}, {300, 220});
     drag(canvas, {500, 160}, {580, 220});
     selectMagnifier(canvas);
-    auto style = canvas.canvasMagnifierStyle();
+    auto style = canvas.canvasStyleToolbarState().magnifierStyle;
     style.factor = 10;
-    require(canvas.setCanvasMagnifierStyle(style, SnowCanvasMagnifierStylePropertyFactor) &&
-                canvas.setCanvasTool(SnowCanvasTool::Select),
-            "give the primary magnifier a saturated factor before selecting both");
+    require(
+        canvas.applyStyleEdit(SnowCanvasMagnifierEdit{style, SnowCanvasMagnifierStylePropertyFactor,
+                                                      SnowCanvasStyleEditTarget::Selection}) &&
+            canvas.setCanvasTool(SnowCanvasTool::Select),
+        "give the primary magnifier a saturated factor before selecting both");
     selectMagnifier(canvas, {540, 190});
     mouse(canvas, QEvent::MouseButtonPress, {260, 190}, Qt::LeftButton, Qt::LeftButton,
           Qt::ShiftModifier);
@@ -246,7 +250,8 @@ void wheelPublishesHomogenizedSelectionAtTheFactorLimit() {
     std::vector<SnowCanvasMagnifierEdit> commits;
     observeWheelCommits(canvas, commits);
     require(
-        wheel(canvas, 0, 120, Qt::NoModifier, true) && canvas.canvasMagnifierStyle().factor == 10 &&
+        wheel(canvas, 0, 120, Qt::NoModifier, true) &&
+            canvas.canvasStyleToolbarState().magnifierStyle.factor == 10 &&
             (canvas.canvasStyleToolbarState().magnifierStyleMixed &
              SnowCanvasMagnifierStylePropertyFactor) == 0 &&
             commits.size() == 1 && commits.back().target == SnowCanvasStyleEditTarget::Selection &&
@@ -257,7 +262,7 @@ void wheelPublishesHomogenizedSelectionAtTheFactorLimit() {
                  SnowCanvasMagnifierStylePropertyFactor) != 0,
             "undo restores every selected factor and its mixed toolbar state");
     require(canvas.resetEditingState() && canvas.setCanvasTool(SnowCanvasTool::Magnifier) &&
-                canvas.canvasMagnifierStyle().factor == 10,
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 10,
             "homogenizing selected factors remembers the explicit future magnifier factor");
 }
 
@@ -268,7 +273,6 @@ void wheelRemaindersResetAtInputAndEditingBoundaries() {
         prepare(canvas);
         drag(canvas, {220, 160}, {300, 220});
         selectMagnifier(canvas);
-        canvas.setWheelZoomEnabled(false);
         require(wheel(canvas, 40), "start an incomplete factor wheel");
         const auto camera = canvas.canvasToViewTransform();
         switch (transition) {
@@ -283,10 +287,11 @@ void wheelRemaindersResetAtInputAndEditingBoundaries() {
                     "switch away from and back to magnifier");
             break;
         case 2: {
-            auto style = canvas.canvasMagnifierStyle();
+            auto style = canvas.canvasStyleToolbarState().magnifierStyle;
             style.strokeWidth = 4;
-            require(canvas.setCanvasMagnifierStyle(style,
-                                                   SnowCanvasMagnifierStylePropertyStrokeWidth) &&
+            require(canvas.applyStyleEdit(
+                        SnowCanvasMagnifierEdit{style, SnowCanvasMagnifierStylePropertyStrokeWidth,
+                                                SnowCanvasStyleEditTarget::Selection}) &&
                         canvas.undo() && canvas.redo(),
                     "undo and redo an unrelated magnifier property");
             break;
@@ -297,8 +302,10 @@ void wheelRemaindersResetAtInputAndEditingBoundaries() {
             selectMagnifier(canvas);
             break;
         case 4:
-            require(canvas.setCanvasMagnifierStyle(canvas.canvasMagnifierStyle(),
-                                                   SnowCanvasMagnifierStylePropertyFactor),
+            require(canvas.applyStyleEdit(
+                        SnowCanvasMagnifierEdit{canvas.canvasStyleToolbarState().magnifierStyle,
+                                                SnowCanvasMagnifierStylePropertyFactor,
+                                                SnowCanvasStyleEditTarget::Selection}),
                     "an explicit factor patch resets incomplete input even without a value change");
             break;
         case 5:
@@ -310,50 +317,58 @@ void wheelRemaindersResetAtInputAndEditingBoundaries() {
             break;
         case 6:
             require(wheel(canvas, 0, 60), "changing delta kind resets incomplete pixel input");
-            require(canvas.canvasMagnifierStyle().factor == 2.0,
+            require(canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.0,
                     "different wheel units cannot complete each other's factor step");
             break;
         }
-        require(wheel(canvas, 60) && canvas.canvasMagnifierStyle().factor == 2.0,
+        require(wheel(canvas, 60) && canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.0,
                 "editing and input boundaries discard previous incomplete factor input");
-        require(wheel(canvas, 40) && canvas.canvasMagnifierStyle().factor == 2.1,
+        require(wheel(canvas, 40) && canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1,
                 "fresh input completes exactly one factor step after a reset");
     }
 }
 
 void wheelDirectionLimitsAndCocoaMouseClassification() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     prepare(canvas);
     require(wheel(canvas, 40) && wheel(canvas, -60) &&
-                canvas.canvasMagnifierStyle().factor == 2.0 && wheel(canvas, -40) &&
-                canvas.canvasMagnifierStyle().factor == 1.9,
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.0 &&
+                wheel(canvas, -40) && canvas.canvasStyleToolbarState().magnifierStyle.factor == 1.9,
             "direction reversal discards incomplete movement in the previous direction");
     std::vector<SnowCanvasMagnifierEdit> commits;
     observeWheelCommits(canvas, commits);
     for (const auto [factor, direction] : {std::pair{10.0, 1}, std::pair{1.0, -1}}) {
-        auto style = canvas.canvasMagnifierStyle();
+        auto style = canvas.canvasStyleToolbarState().magnifierStyle;
         style.factor = factor;
-        require(canvas.setCanvasMagnifierStyle(style, SnowCanvasMagnifierStylePropertyFactor),
+        require(canvas.applyStyleEdit(
+                    SnowCanvasMagnifierEdit{style, SnowCanvasMagnifierStylePropertyFactor,
+                                            SnowCanvasStyleEditTarget::Creation}),
                 "set a factor boundary");
         const auto commitCount = commits.size();
         require(wheel(canvas, direction * 250) && wheel(canvas, direction * 50) &&
-                    canvas.canvasMagnifierStyle().factor == factor && commits.size() == commitCount,
+                    canvas.canvasStyleToolbarState().magnifierStyle.factor == factor &&
+                    commits.size() == commitCount,
                 "saturated input neither accumulates hidden movement nor publishes empty edits");
-        require(wheel(canvas, -direction * 60) && canvas.canvasMagnifierStyle().factor == factor &&
+        require(wheel(canvas, -direction * 60) &&
+                    canvas.canvasStyleToolbarState().magnifierStyle.factor == factor &&
                     wheel(canvas, -direction * 40) &&
-                    canvas.canvasMagnifierStyle().factor == factor - direction * 0.1,
+                    canvas.canvasStyleToolbarState().magnifierStyle.factor ==
+                        factor - direction * 0.1,
                 "one complete inward step responds immediately after saturation");
     }
 #ifdef Q_OS_MACOS
-    auto style = canvas.canvasMagnifierStyle();
+    auto style = canvas.canvasStyleToolbarState().magnifierStyle;
     style.factor = 2.0;
-    require(canvas.setCanvasMagnifierStyle(style, SnowCanvasMagnifierStylePropertyFactor),
-            "restore creation factor for Cocoa wheel classification");
+    require(
+        canvas.applyStyleEdit(SnowCanvasMagnifierEdit{style, SnowCanvasMagnifierStylePropertyFactor,
+                                                      SnowCanvasStyleEditTarget::Creation}),
+        "restore creation factor for Cocoa wheel classification");
     require(wheel(canvas, 2, 120, Qt::NoModifier, true, Qt::MouseEventNotSynthesized) &&
-                canvas.canvasMagnifierStyle().factor == 2.1,
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1,
             "ordinary Cocoa mouse notches use angle input rather than accelerated pixel estimates");
     require(wheel(canvas, 10, 120, Qt::NoModifier, true) &&
-                canvas.canvasMagnifierStyle().factor == 2.1,
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1,
             "system-synthesized precise Cocoa scrolling keeps its actual pixel delta");
 #endif
 }
@@ -364,9 +379,12 @@ void compoundDraggingAndDefaultIsolation() {
         SnowCanvasRuntime runtime;
         SnowCanvasWidget canvas(runtime);
         prepare(canvas);
-        auto style = canvas.canvasMagnifierStyle();
+        auto style = canvas.canvasStyleToolbarState().magnifierStyle;
         style.shape = shape;
-        require(canvas.setCanvasMagnifierStyle(style), "set magnifier creation shape");
+        require(canvas.applyStyleEdit(SnowCanvasMagnifierEdit{style,
+                                                              SnowCanvasMagnifierStyleAllProperties,
+                                                              SnowCanvasStyleEditTarget::Creation}),
+                "set magnifier creation shape");
         drag(canvas, {220, 160}, {300, 220});
         const auto created = magnifier(runtime);
         const auto source = center(created, QStringLiteral("source_center"));
@@ -431,9 +449,11 @@ void coincidentOneTimesLensGrip() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     prepare(canvas);
-    auto style = canvas.canvasMagnifierStyle();
+    auto style = canvas.canvasStyleToolbarState().magnifierStyle;
     style.factor = 1;
-    require(canvas.setCanvasMagnifierStyle(style), "set one-times creation default");
+    require(canvas.applyStyleEdit(SnowCanvasMagnifierEdit{
+                style, SnowCanvasMagnifierStyleAllProperties, SnowCanvasStyleEditTarget::Creation}),
+            "set one-times creation default");
     drag(canvas, {220, 160}, {300, 220});
     const auto original = magnifier(runtime);
     const auto source = center(original, QStringLiteral("source_center"));
@@ -452,6 +472,7 @@ void coincidentOneTimesLensGrip() {
 
 class DamageTrackingCanvas final : public SnowCanvasWidget {
   public:
+    using SnowCanvasWidget::SnowCanvasWidget;
     QRegion painted;
 
   protected:
@@ -508,13 +529,15 @@ void prepareDamageCanvas(DamageTrackingCanvas& canvas, MutableImageRenderer& ren
 
 void addSeparatedLens(SnowCanvasWidget& canvas, const QRectF& source, const QPointF& delta) {
     require(canvas.setCanvasTool(SnowCanvasTool::Magnifier), "activate the damage-test lens");
-    auto style = canvas.canvasMagnifierStyle();
+    auto style = canvas.canvasStyleToolbarState().magnifierStyle;
     style.factor = 2;
     style.strokeWidth = 0;
     style.cornerRadii = {};
     style.connectionType = SnowCanvasMagnifierConnectionType::None;
     style.sourceOutline = false;
-    require(canvas.setCanvasMagnifierStyle(style), "configure the damage-test lens");
+    require(canvas.applyStyleEdit(SnowCanvasMagnifierEdit{
+                style, SnowCanvasMagnifierStyleAllProperties, SnowCanvasStyleEditTarget::Creation}),
+            "configure the damage-test lens");
     drag(canvas, source.topLeft(), source.bottomRight());
     mouse(canvas, QEvent::MouseButtonPress, source.center(), Qt::LeftButton, Qt::LeftButton);
     mouse(canvas, QEvent::MouseButtonRelease, source.center(), Qt::LeftButton, Qt::NoButton);
@@ -636,7 +659,6 @@ void wheelFactorEditsSurviveSourceAndLensDrags() {
         prepare(canvas);
         drag(canvas, {220, 160}, {300, 220});
         selectMagnifier(canvas);
-        canvas.setWheelZoomEnabled(false);
         const auto original = magnifier(runtime);
         const auto source = center(original, QStringLiteral("source_center"));
         const auto lens = center(original, QStringLiteral("magnified_center"));
@@ -656,7 +678,8 @@ void wheelFactorEditsSurviveSourceAndLensDrags() {
                 near(center(factorEdited, QStringLiteral("magnified_center")), lens) &&
                 commits.size() == 1 &&
                 commits.back().target == SnowCanvasStyleEditTarget::Selection &&
-                commits.back().style.factor == 2.1 && canvas.canvasMagnifierStyle().factor == 2.1 &&
+                commits.back().style.factor == 2.1 &&
+                canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1 &&
                 canvas.canvasToViewTransform() == camera,
             "the wheel commits only a selected factor edit while drag geometry stays transient");
         const QPointF delta(50, 25);
@@ -678,7 +701,7 @@ void wheelFactorEditsSurviveSourceAndLensDrags() {
                     magnifier(runtime) == moved,
                 "factor and drag edits retain their independent undo and redo order");
         require(canvas.resetEditingState() && canvas.setCanvasTool(SnowCanvasTool::Magnifier) &&
-                    canvas.canvasMagnifierStyle().factor == 2.1,
+                    canvas.canvasStyleToolbarState().magnifierStyle.factor == 2.1,
                 "wheel edits during selected drags remember future magnifier defaults");
     }
 }
@@ -720,7 +743,8 @@ void undoCreationCancelsLensPreviewAndCapture() {
 void originalDamageClosesThroughLaterFilterPasses(bool retained) {
     for (bool chained : {false, true}) {
         MutableImageRenderer renderer(retained ? QSize(200, 120) : QSize(400, 240));
-        DamageTrackingCanvas canvas;
+        SnowCanvasRuntime canvasRuntime;
+        DamageTrackingCanvas canvas{canvasRuntime};
         prepareDamageCanvas(canvas, renderer);
         if (retained)
             renderer.reference = SnowCanvasFilterRenderReference{renderer.canvasRect, 0.5};
@@ -758,7 +782,8 @@ void originalDamageClosesThroughLaterFilterPasses(bool retained) {
 
 void siblingFiltersKeepTheirSharedEnteringDamage() {
     MutableImageRenderer renderer(QSize(400, 240));
-    DamageTrackingCanvas canvas;
+    SnowCanvasRuntime canvasRuntime;
+    DamageTrackingCanvas canvas{canvasRuntime};
     prepareDamageCanvas(canvas, renderer);
     addSeparatedLens(canvas, QRectF(20, 80, 30, 30), QPointF(95, 0));
     addBlur(canvas, QRectF(140, 75, 80, 40));
@@ -797,7 +822,8 @@ void sourcePixelSupportSurvivesZoomAndSourceReplacement() {
         for (int change = 0; change < 3; ++change) {
             MutableImageRenderer renderer(QSize(40, 24));
             renderer.image.setPixelColor(5, 8, Qt::green);
-            DamageTrackingCanvas canvas;
+            SnowCanvasRuntime canvasRuntime;
+            DamageTrackingCanvas canvas{canvasRuntime};
             prepareDamageCanvas(canvas, renderer, zoom);
             addSeparatedLens(canvas, QRectF(63.5, 80, 30, 30), QPointF(185, 0));
             const QImage before = fullRender(canvas);

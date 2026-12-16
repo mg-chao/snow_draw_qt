@@ -45,7 +45,7 @@ class SnowCanvasWidget : public QWidget {
     Q_OBJECT
 
   public:
-    explicit SnowCanvasWidget(QWidget* parent = nullptr);
+    // The host owns the document runtime. Destroying it detaches all of its viewports.
     explicit SnowCanvasWidget(SnowCanvasRuntime& runtime, QWidget* parent = nullptr);
     ~SnowCanvasWidget() override;
 
@@ -82,7 +82,6 @@ class SnowCanvasWidget : public QWidget {
     bool stepFontSize(int direction);
     bool stepSymbolWidth(int direction);
     SnowCanvasStyleToolbarState canvasStyleToolbarState() const;
-    SnowCanvasSerialNumberToolbarState serialNumberToolbarState() const;
     SnowCanvasWatermarkConfig canvasWatermarkConfig() const;
     bool setCanvasWatermarkConfig(const SnowCanvasWatermarkConfig& config);
     void previewCanvasWatermarkConfig(const SnowCanvasWatermarkConfig& config);
@@ -90,20 +89,12 @@ class SnowCanvasWidget : public QWidget {
     bool setCanvasSpotlightConfig(const SnowCanvasSpotlightConfig& config);
     void previewCanvasSpotlightConfig(const SnowCanvasSpotlightConfig& config);
     void discardEffectPreviews();
-    SnowCanvasDistanceStyle canvasDistanceStyle() const;
-    SnowCanvasAngleStyle canvasAngleStyle() const;
-    SnowCanvasMagnifierStyle canvasMagnifierStyle() const;
-    bool setCanvasMagnifierStyle(const SnowCanvasMagnifierStyle& style,
-                                 quint32 properties = SnowCanvasMagnifierStyleAllProperties);
     bool setCanvasAngleStyle(
         const SnowCanvasAngleStyle& style,
         quint32 properties = static_cast<quint32>(SnowCanvasAngleStyleProperty::All));
-    bool setCanvasAngleStylePatch(const SnowCanvasAngleStyle& style, quint32 properties);
-    SnowCanvasBracketStyle canvasBracketStyle() const;
     bool setCanvasBracketStyle(
         const SnowCanvasBracketStyle& style,
         quint32 properties = static_cast<quint32>(SnowCanvasBracketStyleProperty::All));
-    bool setCanvasBracketStylePatch(const SnowCanvasBracketStyle& style, quint32 properties);
     // Adjusts the third-point preview, otherwise an angle-only selection, in radians.
     bool adjustAngleValue(double deltaRadians);
     // Factor-wheel ownership follows the active tool or selection, including in host routers.
@@ -137,12 +128,7 @@ class SnowCanvasWidget : public QWidget {
     bool setAutoFilterRegions(const std::optional<SnowCanvasAutoFilterRecord>& record);
     bool fillAutoFilterCategory(const QString& category);
 
-    SnowCanvasSnapConfig canvasSnapConfig() const;
-    bool setCanvasSnapConfig(const SnowCanvasSnapConfig& config);
     bool setCanvasSnapGuideTargets(const SnowCanvasSnapGuideTargets& targets);
-
-    SnowCanvasGridConfig canvasGridConfig() const;
-    bool setCanvasGridConfig(const SnowCanvasGridConfig& config);
 
     virtual bool undo();
     virtual bool redo();
@@ -162,8 +148,6 @@ class SnowCanvasWidget : public QWidget {
     bool setSelectedOpacity(double opacity);
     bool adjustSelectedSerialNumbers(qint64 delta);
     bool createSerialNumberText();
-    // Opens the label of one selected arrow, or starts an uncommitted attached draft.
-    bool editSelectedArrowText();
     // Commits active text, clears transient editing state and selection, and
     // restores the select tool.
     bool resetEditingState();
@@ -195,8 +179,6 @@ class SnowCanvasWidget : public QWidget {
     // Tests element bodies using the active tool and the requested button's policy.
     [[nodiscard]] bool hasQuickSelectionTargetAt(const QPointF& viewPosition,
                                                  Qt::MouseButton button) const;
-    bool wheelZoomEnabled() const;
-    void setWheelZoomEnabled(bool enabled);
     // Controls engine-owned scene, overlay, editor, and auxiliary content.
     // Custom renderer passes and background clearing remain active.
     [[nodiscard]] bool canvasContentVisible() const;
@@ -204,7 +186,6 @@ class SnowCanvasWidget : public QWidget {
     bool clearBackgroundEnabled() const;
     void setClearBackgroundEnabled(bool enabled);
 
-    bool showDirtyRects() const;
     std::uint64_t viewportId() const;
 
     // Hosts handling camera gestures can request an immediate full-resolution repaint on release.
@@ -214,18 +195,9 @@ class SnowCanvasWidget : public QWidget {
     // Existing selection controls and inline editing remain usable outside the image.
     // Does not change document geometry, history, or runtime exports.
     void setContentClip(std::optional<QRectF> canvasRect);
-    // Limits the viewport-anchored watermark to a canvas-space area. An empty
-    // area renders no watermark; clearWatermarkRenderArea() restores the full
-    // viewport behavior.
-    bool hasWatermarkRenderArea() const;
-    QRectF watermarkRenderArea() const;
-    void setWatermarkRenderArea(const QRectF& canvasRect);
-    void clearWatermarkRenderArea();
+    // A missing area uses the viewport. An empty canvas-space rectangle hides the effect.
+    SnowCanvasDecorationRenderAreas decorationRenderAreas() const;
     void setDecorationRenderAreas(const SnowCanvasDecorationRenderAreas& areas);
-    bool hasSpotlightRenderArea() const;
-    QRectF spotlightRenderArea() const;
-    void setSpotlightRenderArea(const QRectF& canvasRect);
-    void clearSpotlightRenderArea();
     // The renderer is borrowed and must be detached before it is destroyed.
     SnowCanvasCustomRenderer* customRenderer() const;
     void setCustomRenderer(SnowCanvasCustomRenderer* renderer);
@@ -242,9 +214,6 @@ class SnowCanvasWidget : public QWidget {
     [[nodiscard]] QImage renderContentToImage(const QSize& physicalSize);
     QRect viewRectForCanvasRect(const QRectF& canvasRect, int paddingPx = 0) const;
 
-  public slots:
-    void setShowDirtyRects(bool show);
-
   signals:
     // Image export ended the active text style preview.
     void textStylePreviewFinishedForExport();
@@ -256,15 +225,10 @@ class SnowCanvasWidget : public QWidget {
     void styleToolbarStateChanged();
     void styleEditCommitted(const SnowCanvasStyleEdit& edit);
     void historyStateChanged();
-    void snapConfigChanged();
-    void gridConfigChanged();
     void watermarkPreviewApplied();
     void spotlightPreviewApplied();
     void freeDrawMoveBatchProcessed(quint32 inputCount, quint32 dispatchedCount);
     void eraserMoveFrameProcessed();
-    void unhandledLeftDoubleClick();
-    void unhandledMiddleClick(const QPointF& position);
-    void showDirtyRectsChanged();
 
   protected:
     bool event(QEvent* event) override;

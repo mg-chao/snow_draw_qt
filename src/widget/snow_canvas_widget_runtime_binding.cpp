@@ -4,13 +4,8 @@
 #include "snow_canvas_widget_display_state.h"
 #include "snow_draw_qt/snow_canvas_runtime.h"
 
-SnowCanvasWidgetRuntimeBinding::SnowCanvasWidgetRuntimeBinding()
-    : m_ownedRuntime(std::make_unique<SnowCanvasRuntime>()), m_runtimeOwner(m_ownedRuntime.get()) {}
-
 SnowCanvasWidgetRuntimeBinding::SnowCanvasWidgetRuntimeBinding(SnowCanvasRuntime& runtime)
     : m_runtimeOwner(&runtime) {}
-
-SnowCanvasWidgetRuntimeBinding::~SnowCanvasWidgetRuntimeBinding() = default;
 
 SnowRuntime SnowCanvasWidgetRuntimeBinding::engine() const {
     return m_engine;

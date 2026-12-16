@@ -6,7 +6,6 @@
 #include <QJsonArray>
 #include <QRectF>
 #include <QSize>
-#include <QSizeF>
 #include <QTransform>
 
 #include <memory>
@@ -83,7 +82,6 @@ class SnowCanvasRuntime {
     bool canRedo() const;
     // direction: -1 previews undo, 0 reads the current state, +1 previews redo.
     quint64 hostHistoryState(int direction = 0) const;
-    bool commitHostHistoryState(quint64 state);
     // Install the prepared host raster after the engine succeeds and before observers run.
     SnowCanvasStripResult commitHostStripEdit(quint64 state, const SnowCanvasImageStripEdit& edit,
                                               const QList<SnowCanvasBaseImageSource>& sources,
@@ -124,10 +122,8 @@ class SnowCanvasRuntime {
     // An optional output-sized background replaces capture painting, while sources
     // remain available to magnifiers and background restoration.
     QImage renderToImage(const QRectF& virtualSelectionRect, const QSize& outputSize,
-                         const QList<CanvasExportSource>& sources, const QImage& background = {});
-    QImage renderToImage(const QRectF& virtualSelectionRect, const QSize& outputSize,
-                         const QList<CanvasExportSource>& sources, const QImage& background,
-                         const SnowCanvasExportBackgroundOverlay& backgroundOverlay);
+                         const QList<CanvasExportSource>& sources, const QImage& background = {},
+                         const SnowCanvasExportBackgroundOverlay& backgroundOverlay = {});
     // Reuse one synchronized scene and the original coordinate frame while painting
     // disjoint pixel rectangles into a compact destination. Filtering uses bounded halos.
     QImage renderTilesToImage(const QRectF& sourceFrame, const QSize& sourcePixelSize,
@@ -161,12 +157,9 @@ class SnowCanvasRuntimeEditor final {
     bool setBracketStyleFromToolbar(const SnowCanvasBracketStyle&, quint32);
     bool setMagnifierStyleFromToolbar(const SnowCanvasMagnifierStyle&, quint32,
                                       bool creationDefaults = true);
-    bool adjustAngleValue(double deltaRadians);
-    bool setDistanceCreationPixelScale(const QSizeF&);
     bool setShapeStyleFromToolbar(const SnowCanvasShapeStyle&, quint32, SnowCanvasShapeKind);
     bool setTextStyleFromToolbar(const SnowCanvasTextStyle&,
                                  quint32 properties = SnowCanvasTextStyleAllProperties);
-    bool setSerialNumberStyleFromToolbar(const SnowCanvasSerialNumberStyle&);
     bool setSerialNumberStyleFromToolbar(const SnowCanvasSerialNumberStyle&, quint32 properties);
     bool setFilterStyleFromToolbar(const SnowCanvasFilterStyle&, quint32);
     bool

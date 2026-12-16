@@ -25,7 +25,6 @@
 #include "snow_canvas_widget_repaint.h"
 #include "snow_canvas_state.h"
 #include "snow_canvas_widget_text_interaction.h"
-#include "demo_serial_number_controls.h"
 #include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_draw_qt/snow_canvas_widget.h"
 
@@ -107,43 +106,6 @@ void replacementNormalizesLineBreaksAndSupportsUndoRedo() {
     require(draft.cursorPosition() == 1, "undo should restore cursor");
     require(draft.redoEdit(), "redo should be available after undo");
     require(draft.text() == QStringLiteral("ax\nybc"), "redo should restore replacement");
-}
-
-SnowCanvasStyleToolbarState serialNumberToolbarState(SnowCanvasStyleToolbarSource source,
-                                                     qint64 number, quint32 mixed = 0) {
-    SnowCanvasStyleToolbarState state;
-    state.source = source;
-    state.serialNumberStyle.number = number;
-    state.serialNumberStyleMixed = mixed;
-    return state;
-}
-
-void demoSerialNumberControlsRespectSelectedMixedDecreaseState() {
-    const SnowCanvasStyleToolbarState selectedZero =
-        serialNumberToolbarState(SnowCanvasStyleToolbarSource::SelectedSerialNumber, 0);
-    require(!demo_serial_number_controls::selectedSerialNumberCanDecrease(selectedZero),
-            "selected serial controls should not decrease a concrete zero");
-
-    const SnowCanvasStyleToolbarState selectedMixed =
-        serialNumberToolbarState(SnowCanvasStyleToolbarSource::SelectedSerialNumber, 0,
-                                 SnowCanvasSerialNumberStyleMixedNumber);
-    require(demo_serial_number_controls::selectedSerialNumberCanDecrease(selectedMixed),
-            "selected serial controls should allow decrease when mixed selection may include "
-            "positive numbers");
-    require(demo_serial_number_controls::serialNumberControlsCanDecrease(selectedMixed),
-            "side-panel serial controls should inherit selected mixed decrease state");
-}
-
-void demoSerialNumberControlsClampDefaultDecrease() {
-    const SnowCanvasStyleToolbarState defaultZero =
-        serialNumberToolbarState(SnowCanvasStyleToolbarSource::DefaultSerialNumber, 0);
-    require(!demo_serial_number_controls::serialNumberControlsCanDecrease(defaultZero),
-            "default serial controls should not enable decrease at zero");
-
-    require(demo_serial_number_controls::defaultSerialNumberAfterStep(3, -5) == 0,
-            "default serial stepping should clamp below zero");
-    require(demo_serial_number_controls::defaultSerialNumberAfterStep(3, 2) == 5,
-            "default serial stepping should increase by the requested delta");
 }
 
 void cursorPositionReportsOnlyRealStateChanges() {
@@ -1482,7 +1444,8 @@ bool canvasReportsInputMethodEnabled(SnowCanvasWidget& canvas) {
 }
 
 void inputMethodEnablementTracksInlineTextEditing() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(320, 240);
     canvas.show();
     QApplication::processEvents();
@@ -1518,7 +1481,8 @@ void inputMethodEnablementTracksInlineTextEditing() {
 void textEditorStylePopupInteractionPreservesDraftUntilItCloses() {
     QWidget host;
     auto* layout = new QHBoxLayout(&host);
-    auto* canvas = new SnowCanvasWidget(&host);
+    SnowCanvasRuntime canvasRuntime;
+    auto* canvas = new SnowCanvasWidget(canvasRuntime, &host);
     auto* unrelatedControl = new QLineEdit(&host);
     layout->addWidget(canvas);
     layout->addWidget(unrelatedControl);
@@ -1554,7 +1518,8 @@ void textEditorStylePopupInteractionPreservesDraftUntilItCloses() {
 }
 
 void cancelingAnActiveTextDraftDoesNotCommitIt() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(320, 240);
     canvas.show();
     QApplication::processEvents();
@@ -4291,7 +4256,8 @@ void watermarkRendererIsViewportAnchoredAndSkipsLowAlpha() {
 }
 
 void watermarkPreviewCoalescesAndCommitCancelsQueuedPreview() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     int appliedCount = 0;
     QObject::connect(&canvas, &SnowCanvasWidget::watermarkPreviewApplied,
                      [&appliedCount]() { ++appliedCount; });
@@ -4330,7 +4296,9 @@ void watermarkPreviewCoalescesAndCommitCancelsQueuedPreview() {
             "the committed normalized watermark should remain authoritative");
 
     {
-        auto destroyedWithPendingPreview = std::make_unique<SnowCanvasWidget>();
+        SnowCanvasRuntime destroyedWithPendingPreviewRuntime;
+        auto destroyedWithPendingPreview =
+            std::make_unique<SnowCanvasWidget>(destroyedWithPendingPreviewRuntime);
         destroyedWithPendingPreview->previewCanvasWatermarkConfig(first);
         destroyedWithPendingPreview->previewCanvasWatermarkConfig(latest);
         destroyedWithPendingPreview.reset();
@@ -4484,7 +4452,8 @@ void watermarkAlignsLinesWithinTheBlock() {
 }
 
 void watermarkDraftPreviewUsesResolvedTemplateText() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(320, 200);
     canvas.show();
     QCoreApplication::processEvents();
@@ -4709,7 +4678,8 @@ void watermarkIsIncludedInRuntimeExport() {
 }
 
 void freeDrawMoveBurstsAreFrameBounded() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(320, 240);
     require(canvas.setCanvasTool(SnowCanvasTool::FreeDraw),
             "free-draw batching test should activate the tool");
@@ -4747,7 +4717,8 @@ void freeDrawMoveBurstsAreFrameBounded() {
 }
 
 void eraserMoveBurstsUseTheLatestSamplePerFrame() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(320, 240);
     require(canvas.setCanvasTool(SnowCanvasTool::Eraser),
             "eraser frame test should activate the tool");
@@ -6095,8 +6066,6 @@ int main(int argc, char** argv) {
     textSceneItemCopyPreservesCompleteUtf8();
     textStyleConversionsTruncateFontFamilyAtUtf8Boundaries();
     textStyleStateEqualityBoundsFontFamilyLengths();
-    demoSerialNumberControlsRespectSelectedMixedDecreaseState();
-    demoSerialNumberControlsClampDefaultDecrease();
     textMeasurementBuildsAutoResizeLayoutOverridesFromSnapshots();
     textEditTargetResolvesCreateHitAndSelectedText();
     textEditGeometryAnchorsRespectHorizontalAlignment();

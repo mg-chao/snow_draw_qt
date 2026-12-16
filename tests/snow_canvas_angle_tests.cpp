@@ -112,7 +112,7 @@ void creationPrecisionAndHistory() {
             SnowCanvasRuntime runtime;
             SnowCanvasWidget canvas(runtime);
             prepare(canvas);
-            auto style = canvas.canvasAngleStyle();
+            auto style = canvas.canvasStyleToolbarState().angleStyle;
             require(style.strokeWidth == 2 && style.decimalPlaces == 0 &&
                         style.unit == SnowCanvasAngleUnit::Degrees,
                     "default angle style");
@@ -183,7 +183,7 @@ void invalidClicksAndCancellation() {
     click(canvas, {500, 180});
     require(canvas.setCanvasTool(SnowCanvasTool::Line) && !runtime.hasDocumentContent(),
             "tool change cancels draft");
-    auto invalid = canvas.canvasAngleStyle();
+    auto invalid = canvas.canvasStyleToolbarState().angleStyle;
     invalid.decimalPlaces = 4;
     require(!canvas.setCanvasAngleStyle(invalid), "reject unsupported precision");
     invalid.decimalPlaces = 0;
@@ -197,11 +197,12 @@ void wheelDraftAndSelectedAngle() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     prepare(canvas);
-    const auto width = canvas.canvasAngleStyle().strokeWidth;
+    const auto width = canvas.canvasStyleToolbarState().angleStyle.strokeWidth;
     wheel(canvas, 120);
-    require(!runtime.hasDocumentContent() && canvas.canvasAngleStyle().strokeWidth == width,
+    require(!runtime.hasDocumentContent() &&
+                canvas.canvasStyleToolbarState().angleStyle.strokeWidth == width,
             "idle angle wheel changes neither width nor document");
-    auto style = canvas.canvasAngleStyle();
+    auto style = canvas.canvasStyleToolbarState().angleStyle;
     style.decimalPlaces = 1;
     require(canvas.setCanvasAngleStyle(style), "configure wheel precision");
     click(canvas, {500, 180});
@@ -214,7 +215,8 @@ void wheelDraftAndSelectedAngle() {
     require(label(runtime) == QStringLiteral("92.2°"),
             "coalesced and fine wheel steps survive synthesized release movement");
     const auto owner = only(runtime, QStringLiteral("Arrow"));
-    require(std::abs(sweep(owner) - 92.2) < 1e-8 && canvas.canvasAngleStyle().strokeWidth == width,
+    require(std::abs(sweep(owner) - 92.2) < 1e-8 &&
+                canvas.canvasStyleToolbarState().angleStyle.strokeWidth == width,
             "wheel changes geometry without changing stroke width");
     const auto points = owner.value(QStringLiteral("points")).toArray();
     const auto v = points.at(1).toArray();
@@ -248,7 +250,7 @@ void draftLatchUsesScreenPixels() {
         SnowCanvasWidget canvas(runtime);
         prepare(canvas);
         require(canvas.setViewportCamera(0, 0, 2), "zoom draft latch fixture");
-        auto style = canvas.canvasAngleStyle();
+        auto style = canvas.canvasStyleToolbarState().angleStyle;
         style.decimalPlaces = 2;
         require(canvas.setCanvasAngleStyle(style), "show latch precision");
         click(canvas, {500, 180});
@@ -308,7 +310,7 @@ void interiorAngleCreationSelectionAndExport() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     prepare(canvas);
-    auto style = canvas.canvasAngleStyle();
+    auto style = canvas.canvasStyleToolbarState().angleStyle;
     style.angleType = SnowCanvasAngleType::Interior;
     require(canvas.setCanvasAngleStyle(style), "select the separate interior angle type");
     angle(canvas, {300, 300});
@@ -319,10 +321,10 @@ void interiorAngleCreationSelectionAndExport() {
             "interior angle export renders the smaller arc");
     require(canvas.setCanvasTool(SnowCanvasTool::Select), "select interior angle");
     click(canvas, {329, 209});
-    require(canvas.canvasStyleToolbarState().source ==
-                    SnowCanvasStyleToolbarSource::SelectedAngle &&
-                canvas.canvasAngleStyle().angleType == SnowCanvasAngleType::Interior,
-            "interior arc picking preserves the angle type through the ABI");
+    require(
+        canvas.canvasStyleToolbarState().source == SnowCanvasStyleToolbarSource::SelectedAngle &&
+            canvas.canvasStyleToolbarState().angleStyle.angleType == SnowCanvasAngleType::Interior,
+        "interior arc picking preserves the angle type through the ABI");
     require(canvas.adjustAngleValue(1000 * radiansPerDegree) &&
                 label(runtime) == QStringLiteral("180°"),
             "interior wheel adjustments stop at 180 degrees");
@@ -359,11 +361,11 @@ void selectedStyleUpdatesCreationDefaults() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     prepare(canvas);
-    const auto defaults = canvas.canvasAngleStyle();
+    const auto defaults = canvas.canvasStyleToolbarState().angleStyle;
     angle(canvas);
     require(canvas.setCanvasTool(SnowCanvasTool::Select), "select for angle style edit");
     click(canvas, {440, 180});
-    auto selected = canvas.canvasAngleStyle();
+    auto selected = canvas.canvasStyleToolbarState().angleStyle;
     selected.unit = SnowCanvasAngleUnit::Radians;
     selected.decimalPlaces = 2;
     selected.strokeWidth = 11;
@@ -382,7 +384,8 @@ void selectedStyleUpdatesCreationDefaults() {
     expected.unit = selected.unit;
     expected.decimalPlaces = selected.decimalPlaces;
     require(
-        canvas.setCanvasTool(SnowCanvasTool::Angle) && canvas.canvasAngleStyle() == expected,
+        canvas.setCanvasTool(SnowCanvasTool::Angle) &&
+            canvas.canvasStyleToolbarState().angleStyle == expected,
         "selected style edits update touched future defaults and preserve untouched properties");
     const auto ownersBeforeCreation = records(runtime, QStringLiteral("Arrow")).size();
     click(canvas, {240, 270});
@@ -457,15 +460,15 @@ void heterogeneousStyleEditChangesOnlyCreationDefaults() {
                 canvas.canvasStyleToolbarState().source !=
                     SnowCanvasStyleToolbarSource::SelectedAngle,
             "angle and rectangle expose a heterogeneous selection");
-    auto style = canvas.canvasAngleStyle();
+    auto style = canvas.canvasStyleToolbarState().angleStyle;
     style.decimalPlaces = 3;
-    require(canvas.setCanvasAngleStylePatch(
+    require(canvas.setCanvasAngleStyle(
                 style, static_cast<quint32>(SnowCanvasAngleStyleProperty::DecimalPlaces)),
             "update angle defaults in heterogeneous selection");
     require(only(runtime, QStringLiteral("Arrow")) == owner &&
                 records(runtime, QStringLiteral("Rectangle")) == rectangles &&
                 label(runtime) == QStringLiteral("90°") &&
-                canvas.canvasAngleStyle().decimalPlaces == 3,
+                canvas.canvasStyleToolbarState().angleStyle.decimalPlaces == 3,
             "heterogeneous style edits preserve selected records and change only future defaults");
 }
 
@@ -642,7 +645,7 @@ void savePreview(const QString& path) {
         SnowCanvasRuntime runtime;
         SnowCanvasWidget canvas(runtime);
         prepare(canvas);
-        auto style = canvas.canvasAngleStyle();
+        auto style = canvas.canvasStyleToolbarState().angleStyle;
         if (i == 5) {
             style.unit = SnowCanvasAngleUnit::Radians;
             style.decimalPlaces = 3;

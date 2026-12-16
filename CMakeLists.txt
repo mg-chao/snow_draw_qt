@@ -7,7 +7,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
     add_compile_options(/Zc:__cplusplus /permissive-)
 endif()
-option(SNOW_DRAW_QT_BUILD_DEMO "Build the Snow Draw Qt demo executable." ON)
 option(SNOW_DRAW_QT_BUILD_TESTS "Build the Snow Draw Qt test executables." ON)
 option(SNOW_DRAW_QT_BUILD_BENCHMARKS "Build opt-in Snow Draw Qt benchmarks." OFF)
 option(SNOW_DRAW_QT_STRICT_COMPILE "Treat Snow Draw Qt warnings as errors." ON)
@@ -128,10 +127,6 @@ target_precompile_headers(snow_draw_qt PRIVATE
     <QtWidgets/QWidget>
 )
 snow_enable_unity_build(snow_draw_qt)
-
-if(SNOW_DRAW_QT_BUILD_DEMO)
-    add_subdirectory(qt-demo)
-endif()
 
 if(SNOW_DRAW_QT_BUILD_BENCHMARKS)
     add_executable(snow-canvas-magnifier-benchmark tests/snow_canvas_magnifier_benchmark.cpp)
@@ -497,7 +492,6 @@ if(SNOW_DRAW_QT_BUILD_TESTS)
     )
     target_include_directories(snow-canvas-text-draft-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
-        "${CMAKE_CURRENT_SOURCE_DIR}/qt-demo"
         "${_snow_draw_c_include}"
     )
     target_link_libraries(snow-canvas-text-draft-tests PRIVATE

@@ -12,16 +12,12 @@ struct Snapshot {
     SnowWatermarkConfig watermarkConfig{};
     SnowSpotlightConfig spotlightConfig{};
     SnowHistoryState historyState{};
-    SnowSnapConfig snapConfig{};
-    SnowGridConfig gridConfig{};
 };
 
 struct Changes {
     bool activeToolChanged = false;
     bool styleToolbarChanged = false;
     bool historyChanged = false;
-    bool snapConfigChanged = false;
-    bool gridConfigChanged = false;
 
     bool any() const;
 };
@@ -36,8 +32,6 @@ bool styleToolbarStatesEqual(const SnowStyleToolbarState& lhs, const SnowStyleTo
 bool watermarkConfigsEqual(const SnowWatermarkConfig& lhs, const SnowWatermarkConfig& rhs);
 bool spotlightConfigsEqual(const SnowSpotlightConfig& lhs, const SnowSpotlightConfig& rhs);
 bool historyStatesEqual(const SnowHistoryState& lhs, const SnowHistoryState& rhs);
-bool snapConfigsEqual(const SnowSnapConfig& lhs, const SnowSnapConfig& rhs);
-bool gridConfigsEqual(const SnowGridConfig& lhs, const SnowGridConfig& rhs);
 
 Changes diffSnapshots(const Snapshot& previous, const Snapshot& next);
 bool readSnapshot(SnowRuntime runtime, SnowViewport viewport, Snapshot* outSnapshot);
@@ -46,7 +40,6 @@ class Store final {
   public:
     const Snapshot& snapshot() const;
     void reset();
-    void applyEngineConfigDefaults(const SnowEngineConfig& config);
     bool refresh(SnowRuntime runtime, SnowViewport viewport, Changes* outChanges = nullptr);
 
   private:

@@ -5,7 +5,6 @@
 #include "snow_canvas_viewport.h"
 
 #include <cstdint>
-#include <memory>
 #include <vector>
 
 class SnowCanvasRuntime;
@@ -13,9 +12,7 @@ class SnowCanvasWidgetDisplayState;
 
 class SnowCanvasWidgetRuntimeBinding final {
   public:
-    SnowCanvasWidgetRuntimeBinding();
     explicit SnowCanvasWidgetRuntimeBinding(SnowCanvasRuntime& runtime);
-    ~SnowCanvasWidgetRuntimeBinding();
 
     SnowCanvasWidgetRuntimeBinding(const SnowCanvasWidgetRuntimeBinding&) = delete;
     SnowCanvasWidgetRuntimeBinding& operator=(const SnowCanvasWidgetRuntimeBinding&) = delete;
@@ -44,7 +41,6 @@ class SnowCanvasWidgetRuntimeBinding final {
     void syncChangedViewportIds(const std::vector<std::uint64_t>& changedViewportIds);
 
   private:
-    std::unique_ptr<SnowCanvasRuntime> m_ownedRuntime;
     SnowCanvasRuntime* m_runtimeOwner = nullptr;
     SnowRuntime m_engine = nullptr;
     SnowCanvasViewport m_viewport;

@@ -15,18 +15,20 @@ void require(bool condition, const char* message) {
         std::exit(1);
     }
 }
-void mouse(SnowCanvasWidget& canvas, QEvent::Type type, QPointF p) {
+void mouse(SnowCanvasWidget& canvas, QEvent::Type type, QPointF p,
+           Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     const bool move = type == QEvent::MouseMove;
     QMouseEvent event(type, p, p, p, move ? Qt::NoButton : Qt::LeftButton,
                       type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
-                      Qt::NoModifier);
+                      modifiers);
     QApplication::sendEvent(&canvas, &event);
     QApplication::processEvents();
 }
-void drag(SnowCanvasWidget& canvas, QPointF a, QPointF b) {
-    mouse(canvas, QEvent::MouseButtonPress, a);
-    mouse(canvas, QEvent::MouseMove, b);
-    mouse(canvas, QEvent::MouseButtonRelease, b);
+void drag(SnowCanvasWidget& canvas, QPointF a, QPointF b,
+          Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    mouse(canvas, QEvent::MouseButtonPress, a, modifiers);
+    mouse(canvas, QEvent::MouseMove, b, modifiers);
+    mouse(canvas, QEvent::MouseButtonRelease, b, modifiers);
 }
 QJsonObject owner(const SnowCanvasRuntime& runtime) {
     const auto doc = QJsonDocument::fromJson(runtime.serializeDocumentSession())
@@ -86,13 +88,14 @@ void controlsAndExport() {
     require(point(tip, 0) == point(initial, 0) && point(tip, 2) == point(initial, 2) &&
                 point(tip, 1) == point(initial, 1) + QPointF(40, -30),
             "apex moves independently");
-    auto style = canvas.canvasBracketStyle();
+    auto style = canvas.canvasStyleToolbarState().bracketStyle;
     style.stroke = QColor(20, 130, 210, 128);
     style.strokeWidth = 7;
     require(canvas.commitStyleEdit(
                 SnowCanvasBracketStyleEdit{style, 3, SnowCanvasStyleEditTarget::Selection}),
             "selected style patch");
-    require(canvas.canvasBracketStyle() == style, "stroke color alpha and width round trip");
+    require(canvas.canvasStyleToolbarState().bracketStyle == style,
+            "stroke color alpha and width round trip");
     require(!canvas.commitStyleEdit(
                 SnowCanvasBracketStyleEdit{style, 3, SnowCanvasStyleEditTarget::Creation}),
             "stale creation patch cannot edit selected bracket");
@@ -115,9 +118,6 @@ void symbolPlacementAndCursor() {
     QApplication::processEvents();
     require(canvas.setViewportCamera(0, 0, 1) && canvas.setCanvasTool(SnowCanvasTool::Bracket),
             "activate symbol placement");
-    auto snap = canvas.canvasSnapConfig();
-    snap.enabled = false;
-    require(canvas.setCanvasSnapConfig(snap), "disable placement snapping");
     const QPointF pos(180, 120);
     const auto hover = [&](QPointF at) {
         QMouseEvent move(QEvent::MouseMove, at, at, canvas.mapToGlobal(at), Qt::NoButton,
@@ -127,7 +127,7 @@ void symbolPlacementAndCursor() {
     const auto capture = [&] { return canvas.grab(QRect(120, 60, 120, 120)).toImage(); };
     hover(pos);
     const auto blank = capture();
-    auto style = canvas.canvasBracketStyle();
+    auto style = canvas.canvasStyleToolbarState().bracketStyle;
     style.symbolType = SnowCanvasSymbolType::CheckMark;
     require(canvas.setCanvasBracketStyle(style), "activate check at the stationary pointer");
     auto check = capture();
@@ -154,8 +154,8 @@ void symbolPlacementAndCursor() {
     QWheelEvent wheel(pos, canvas.mapToGlobal(pos), {}, {0, 120}, Qt::NoButton, Qt::NoModifier,
                       Qt::NoScrollPhase, false);
     QApplication::sendEvent(&canvas, &wheel);
-    require(wheel.isAccepted() && canvas.canvasBracketStyle().symbolWidth == 25 &&
-                canvas.canvasBracketStyle().strokeWidth == 5,
+    require(wheel.isAccepted() && canvas.canvasStyleToolbarState().bracketStyle.symbolWidth == 25 &&
+                canvas.canvasStyleToolbarState().bracketStyle.strokeWidth == 5,
             "canvas wheel changes frame width independently");
     auto preview = capture();
     require(preview != cross, "canvas wheel refreshes stationary preview");
@@ -191,8 +191,9 @@ void symbolPlacementAndCursor() {
         QWheelEvent beyond(pos, canvas.mapToGlobal(pos), {}, {0, limit == 6.0 ? -120 : 120},
                            Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(&canvas, &beyond);
-        require(beyond.isAccepted() && canvas.canvasBracketStyle().symbolWidth == limit &&
-                    canvas.canvasBracketStyle().strokeWidth == 5,
+        require(beyond.isAccepted() &&
+                    canvas.canvasStyleToolbarState().bracketStyle.symbolWidth == limit &&
+                    canvas.canvasStyleToolbarState().bracketStyle.strokeWidth == 5,
                 "wheel at a size limit preserves width and stroke");
     }
 }
@@ -218,13 +219,15 @@ void wheelOnOutOfRangeSelection() {
         const QPointF center(180, 120);
         mouse(canvas, QEvent::MouseButtonPress, center);
         mouse(canvas, QEvent::MouseButtonRelease, center);
-        require(canvas.canvasBracketStyle().symbolWidth == width, "select imported cross");
+        require(canvas.canvasStyleToolbarState().bracketStyle.symbolWidth == width,
+                "select imported cross");
         const int outward = width < 6.0 ? -1 : 1;
         const auto checkpoint = runtime.documentCheckpoint();
         require(canvas.stepSymbolWidth(outward) && runtime.documentCheckpoint() == checkpoint,
                 "stepping outward preserves the selected width");
         require(canvas.stepSymbolWidth(-outward) &&
-                    canvas.canvasBracketStyle().symbolWidth == (width < 6.0 ? 6.0 : 512.0),
+                    canvas.canvasStyleToolbarState().bracketStyle.symbolWidth ==
+                        (width < 6.0 ? 6.0 : 512.0),
                 "stepping inward brings the cross back into the control range");
     }
 }
@@ -241,13 +244,14 @@ void symbolConversionAndExport() {
     drag(canvas, {200, 80}, {280, 280});
     const auto original = owner(runtime);
     const auto convert = [&](SnowCanvasSymbolType kind) {
-        auto style = canvas.canvasBracketStyle();
+        auto style = canvas.canvasStyleToolbarState().bracketStyle;
         style.symbolType = kind;
         require(canvas.commitStyleEdit(SnowCanvasBracketStyleEdit{
                     style, static_cast<quint32>(SnowCanvasBracketStyleProperty::Type),
                     SnowCanvasStyleEditTarget::Selection}),
                 "convert selected symbol");
-        require(canvas.canvasBracketStyle().symbolType == kind, "selection reports new type");
+        require(canvas.canvasStyleToolbarState().bracketStyle.symbolType == kind,
+                "selection reports new type");
     };
     convert(SnowCanvasSymbolType::CheckMark);
     const auto check = runtime.renderToImage({-300, -180, 600, 360}, {600, 360}, {});
@@ -283,10 +287,7 @@ void otherElementsSnapToBracketControls() {
     QApplication::processEvents();
     require(canvas.setViewportCamera(0, 0, 1) && canvas.setCanvasTool(SnowCanvasTool::Shape),
             "activate shape for bracket snapping");
-    auto snap = canvas.canvasSnapConfig();
-    snap.enabled = true;
-    require(canvas.setCanvasSnapConfig(snap), "enable bracket control snapping");
-    drag(canvas, {400, 40}, {303, 183});
+    drag(canvas, {400, 40}, {303, 183}, Qt::ControlModifier);
     const auto session = runtime.serializeDocumentSession();
     const auto checkpoint = runtime.documentCheckpoint();
     const auto elementSlots = QJsonDocument::fromJson(session)

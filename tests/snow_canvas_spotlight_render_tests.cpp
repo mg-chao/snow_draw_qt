@@ -627,10 +627,12 @@ void spotlightDamagePropagatesThroughFilters() {
                     "local Spotlight edits must not repaint the whole viewport");
             verifyDamage([&] { require(runtime.undo(), "undo cutout creation"); });
             verifyDamage([&] { require(runtime.redo(), "redo cutout creation"); });
-            canvas.setSpotlightRenderArea(QRectF(0, 0, 150, 220));
-            verifyDamage([&] { canvas.setSpotlightRenderArea(QRectF(0, 0, 160, 220)); });
-            canvas.setSpotlightRenderArea(QRectF(0, 0, 160.1, 220));
-            verifyDamage([&] { canvas.setSpotlightRenderArea(QRectF(0, 0, 160.8, 220)); });
+            canvas.setDecorationRenderAreas({std::nullopt, QRectF(0, 0, 150, 220)});
+            verifyDamage(
+                [&] { canvas.setDecorationRenderAreas({std::nullopt, QRectF(0, 0, 160, 220)}); });
+            canvas.setDecorationRenderAreas({std::nullopt, QRectF(0, 0, 160.1, 220)});
+            verifyDamage(
+                [&] { canvas.setDecorationRenderAreas({std::nullopt, QRectF(0, 0, 160.8, 220)}); });
             verifyDamage([&] {
                 auto config = canvas.canvasSpotlightConfig();
                 config.opacity = 0.25;
@@ -674,11 +676,12 @@ void retainedSpotlightDamageIncludesCulledCutouts() {
                     "edit a cutout outside the live viewport but inside filter support");
             },
             sourceScale == 1.0 ? 0 : 1);
-        canvas.setSpotlightRenderArea(QRectF(0, 0, 95, 220));
+        canvas.setDecorationRenderAreas({std::nullopt, QRectF(0, 0, 95, 220)});
         // Cross the blur's downsample taps while keeping both edges left of the
         // visible canvas interval [110, 190). A narrower move can sample identical pixels.
         requireSpotlightDamageCoversChanges(
-            canvas, [&] { canvas.setSpotlightRenderArea(QRectF(0, 0, 109, 220)); },
+            canvas,
+            [&] { canvas.setDecorationRenderAreas({std::nullopt, QRectF(0, 0, 109, 220)}); },
             sourceScale == 1.0 ? 0 : 1);
         canvas.setCustomRenderer(nullptr);
     }
@@ -708,7 +711,7 @@ void retainedSpotlightPreservesViewportCoverageAndReuse() {
     }
     for (bool configured : {false, true}) {
         if (configured)
-            canvas.setSpotlightRenderArea(QRectF(-10.25, -5.5, 320.75, 240.25));
+            canvas.setDecorationRenderAreas({std::nullopt, QRectF(-10.25, -5.5, 320.75, 240.25)});
         renderSpotlightWidget(canvas);
         for (double zoom : {0.75, 1.25, 1.0}) {
             canvas.resize(qRound(340 * zoom), qRound(260 * zoom));
@@ -1123,27 +1126,41 @@ void displayCachePatchesSpotlightIndependentlyFromStyle() {
 }
 
 void unchangedRenderAreaDoesNotScheduleRepaint() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(1920, 1080);
     canvas.show();
     QApplication::processEvents();
 
     const QRectF renderArea(-800.0, -450.0, 1600.0, 900.0);
-    canvas.setSpotlightRenderArea(renderArea);
+    canvas.setDecorationRenderAreas({std::nullopt, renderArea});
     QApplication::processEvents();
 
     PaintObserver observer;
     canvas.installEventFilter(&observer);
     observer.begin();
-    canvas.setSpotlightRenderArea(QRectF(renderArea.bottomRight(), renderArea.topLeft()));
+    canvas.setDecorationRenderAreas(
+        {std::nullopt, QRectF(renderArea.bottomRight(), renderArea.topLeft())});
     QApplication::processEvents();
     canvas.removeEventFilter(&observer);
 
     require(!observer.sawPaint(), "an unchanged spotlight render area must not schedule a repaint");
+    const auto areas = canvas.decorationRenderAreas();
+    require(!areas.watermark && areas.spotlight == renderArea,
+            "normalizing a spotlight area must leave the watermark on the full viewport");
+    canvas.setDecorationRenderAreas({QRectF(), QRectF()});
+    const auto hidden = canvas.decorationRenderAreas();
+    require(hidden.watermark == QRectF() && hidden.spotlight == QRectF(),
+            "empty decoration areas must hide both effects");
+    canvas.setDecorationRenderAreas({});
+    const auto restored = canvas.decorationRenderAreas();
+    require(!restored.watermark && !restored.spotlight,
+            "clearing both areas restores viewport-wide decorations");
 }
 
 void spotlightPreviewCoalescesAndCommitCancelsQueuedValue() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     int appliedCount = 0;
     QObject::connect(&canvas, &SnowCanvasWidget::spotlightPreviewApplied,
                      [&appliedCount]() { ++appliedCount; });
@@ -1173,7 +1190,8 @@ void spotlightPreviewCoalescesAndCommitCancelsQueuedValue() {
     require(appliedCount == 2,
             "the refresh-paced spotlight callback should deliver the latest value once");
 
-    SnowCanvasWidget cancellationCanvas;
+    SnowCanvasRuntime cancellationCanvasRuntime;
+    SnowCanvasWidget cancellationCanvas{cancellationCanvasRuntime};
     int cancellationCount = 0;
     QObject::connect(&cancellationCanvas, &SnowCanvasWidget::spotlightPreviewApplied,
                      [&cancellationCount]() { ++cancellationCount; });

@@ -274,14 +274,13 @@ void widgetSignalsPermitOwnerDeletion() {
     const char* cases[] = {"active tool notification must permit synchronous owner deletion",
                            "aliased tool notification must permit synchronous owner deletion",
                            "text style notification must permit synchronous owner deletion",
-                           "snap configuration notification must permit synchronous owner deletion",
-                           "grid configuration notification must permit synchronous owner deletion",
                            "watermark preview notification must permit synchronous owner deletion",
                            "spotlight preview notification must permit synchronous owner deletion",
                            "history notification must permit synchronous owner deletion"};
     int currentCase = 0;
     const auto verify = [&](auto signal, const auto& prepare, const auto& change) {
-        QPointer<SnowCanvasWidget> canvas = new SnowCanvasWidget;
+        SnowCanvasRuntime canvasRuntime;
+        QPointer<SnowCanvasWidget> canvas = new SnowCanvasWidget(canvasRuntime);
         canvas->resize(320, 200);
         prepare(canvas.data());
         int notifications = 0;
@@ -313,16 +312,6 @@ void widgetSignalsPermitOwnerDeletion() {
             style.fontSize += 1;
             canvas->setCanvasTextStyle(style);
         });
-    verify(&SnowCanvasWidget::snapConfigChanged, unchanged, [](auto* canvas) {
-        auto config = canvas->canvasSnapConfig();
-        config.enabled = !config.enabled;
-        canvas->setCanvasSnapConfig(config);
-    });
-    verify(&SnowCanvasWidget::gridConfigChanged, unchanged, [](auto* canvas) {
-        auto config = canvas->canvasGridConfig();
-        config.enabled = !config.enabled;
-        canvas->setCanvasGridConfig(config);
-    });
     verify(&SnowCanvasWidget::watermarkPreviewApplied, unchanged, [](auto* canvas) {
         canvas->previewCanvasWatermarkConfig(canvas->canvasWatermarkConfig());
     });
@@ -428,7 +417,8 @@ void coordinatorRemovalRetainsItsCallable() {
 }
 
 void keyResolverRetainsItsCallable() {
-    QPointer<SnowCanvasWidget> canvas = new SnowCanvasWidget;
+    SnowCanvasRuntime canvasRuntime;
+    QPointer<SnowCanvasWidget> canvas = new SnowCanvasWidget(canvasRuntime);
     int notifications = 0;
     canvas->setCommandKeyResolver([&, captured = std::make_shared<int>(7)](const QKeyEvent&) {
         delete canvas.data();
@@ -474,7 +464,8 @@ void nativeCursorEventsAllowOwnerDeletion() {
             return false;
         }
     };
-    QPointer<SnowCanvasWidget> canvas = new SnowCanvasWidget;
+    SnowCanvasRuntime canvasRuntime;
+    QPointer<SnowCanvasWidget> canvas = new SnowCanvasWidget(canvasRuntime);
     canvas->resize(320, 200);
     canvas->setCanvasTool(SnowCanvasTool::FreeDraw);
     canvas->unsetCursor();
@@ -496,7 +487,8 @@ void nativeCursorEventsAllowOwnerDeletion() {
 }
 
 void nestedToolChangeSupersedesEarlierRequest() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     bool nested = false;
     QObject::connect(&canvas, &SnowCanvasWidget::activeToolChanged, &canvas, [&] {
         if (!nested) {
@@ -525,49 +517,42 @@ void nestedToolChangeSupersedesEarlierRequest() {
 
 void nestedSynchronizationPreservesPendingNotifications() {
     for (const bool changeOtherProperties : {false, true}) {
-        SnowCanvasWidget canvas;
+        SnowCanvasRuntime canvasRuntime;
+        SnowCanvasWidget canvas{canvasRuntime};
         require(canvas.setCanvasTool(SnowCanvasTool::Select),
                 "prepare pending property notification fixture");
-        const auto previousSnap = canvas.canvasSnapConfig();
-        const auto previousGrid = canvas.canvasGridConfig();
         int toolNotifications = 0;
         int styleNotifications = 0;
-        int snapNotifications = 0;
-        int gridNotifications = 0;
+        int historyNotifications = 0;
         QObject::connect(&canvas, &SnowCanvasWidget::activeToolChanged, &canvas, [&] {
             ++toolNotifications;
-            auto snap = previousSnap;
-            auto grid = previousGrid;
-            if (changeOtherProperties) {
-                snap.enabled = !snap.enabled;
-                grid.enabled = !grid.enabled;
-            }
-            require(canvas.setCanvasSnapConfig(snap) && canvas.setCanvasGridConfig(grid),
-                    "nested independent config changes must succeed");
+            auto watermark = canvas.canvasWatermarkConfig();
+            if (changeOtherProperties)
+                watermark.text = QStringLiteral("nested");
+            require(canvas.setCanvasWatermarkConfig(watermark),
+                    "nested watermark synchronization must succeed");
         });
         QObject::connect(&canvas, &SnowCanvasWidget::styleToolbarStateChanged, &canvas, [&] {
             ++styleNotifications;
             require(canvas.canvasTool() == SnowCanvasTool::Text,
                     "pending style notification must describe the current tool");
         });
-        QObject::connect(&canvas, &SnowCanvasWidget::snapConfigChanged, &canvas,
-                         [&] { ++snapNotifications; });
-        QObject::connect(&canvas, &SnowCanvasWidget::gridConfigChanged, &canvas,
-                         [&] { ++gridNotifications; });
+        QObject::connect(&canvas, &SnowCanvasWidget::historyStateChanged, &canvas,
+                         [&] { ++historyNotifications; });
         const bool selected = canvas.setCanvasTool(SnowCanvasTool::Text);
         require(styleNotifications == 1 && toolNotifications == 1,
                 "nested no-op or unrelated synchronization must retain pending style notification");
         require(
             selected && canvas.canvasTool() == SnowCanvasTool::Text,
             "independent nested synchronization must not report successful tool change as failed");
-        require(snapNotifications == (changeOtherProperties ? 1 : 0) &&
-                    gridNotifications == (changeOtherProperties ? 1 : 0),
-                "nested config publications must deliver each changed property once");
+        require(historyNotifications == (changeOtherProperties ? 1 : 0),
+                "only a changed watermark should publish a nested history notification");
     }
 }
 
 void newerToolPublicationUsesCurrentState() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     require(canvas.setCanvasTool(SnowCanvasTool::Select),
             "prepare superseding property notification fixture");
     bool nested = false;
@@ -590,7 +575,8 @@ void newerToolPublicationUsesCurrentState() {
 }
 
 void nestedStyleObserverPreservesHistoryNotification() {
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(320, 200);
     require(canvas.setCanvasTool(SnowCanvasTool::Shape), "prepare history publication fixture");
     const auto sendMouse = [&](QEvent::Type type, const QPointF& point, Qt::MouseButton button,
@@ -612,7 +598,7 @@ void nestedStyleObserverPreservesHistoryNotification() {
     int historyNotifications = 0;
     QObject::connect(&canvas, &SnowCanvasWidget::styleToolbarStateChanged, &canvas, [&] {
         ++styleNotifications;
-        require(canvas.setCanvasSnapConfig(canvas.canvasSnapConfig()),
+        require(canvas.setCanvasSpotlightConfig(canvas.canvasSpotlightConfig()),
                 "history fixture nested config synchronization must succeed");
     });
     QObject::connect(&canvas, &SnowCanvasWidget::historyStateChanged, &canvas,
@@ -627,7 +613,8 @@ void nestedStyleObserverPreservesHistoryNotification() {
 
 void angleAndAutoFilterObserversPreserveOtherProperties() {
     {
-        SnowCanvasWidget canvas;
+        SnowCanvasRuntime canvasRuntime;
+        SnowCanvasWidget canvas{canvasRuntime};
         canvas.resize(600, 360);
         require(canvas.setCanvasTool(SnowCanvasTool::Angle),
                 "prepare angle target publication fixture");
@@ -635,7 +622,7 @@ void angleAndAutoFilterObserversPreserveOtherProperties() {
         int historyNotifications = 0;
         QObject::connect(&canvas, &SnowCanvasWidget::angleAdjustmentTargetChanged, &canvas, [&] {
             ++angleNotifications;
-            require(canvas.setCanvasGridConfig(canvas.canvasGridConfig()),
+            require(canvas.setCanvasSpotlightConfig(canvas.canvasSpotlightConfig()),
                     "angle observer can synchronize an unchanged config");
         });
         QObject::connect(&canvas, &SnowCanvasWidget::historyStateChanged, &canvas,
@@ -657,21 +644,19 @@ void angleAndAutoFilterObserversPreserveOtherProperties() {
         SnowCanvasWidget canvas(runtime);
         SnowCanvasWidget survivor(runtime);
         int regionNotifications = 0;
-        int gridNotifications = 0;
+        int toolNotifications = 0;
         QObject::connect(&survivor, &SnowCanvasWidget::autoFilterRegionsChanged, &survivor, [&] {
             ++regionNotifications;
-            auto grid = survivor.canvasGridConfig();
-            grid.enabled = !grid.enabled;
-            require(survivor.setCanvasGridConfig(grid),
+            require(survivor.setCanvasTool(SnowCanvasTool::Text),
                     "auto filter observer can change an unrelated property");
         });
-        QObject::connect(&survivor, &SnowCanvasWidget::gridConfigChanged, &survivor,
-                         [&] { ++gridNotifications; });
+        QObject::connect(&survivor, &SnowCanvasWidget::activeToolChanged, &survivor,
+                         [&] { ++toolNotifications; });
         const SnowCanvasAutoFilterRecord record{
             QRectF(0, 0, 100, 100), {{1, QRectF(20, 30, 30, 20), QStringLiteral("text")}}};
         require(canvas.setAutoFilterRegions(record) && regionNotifications == 1 &&
-                    gridNotifications == 1 && survivor.autoFilterRegions().has_value(),
-                "auto filter and nested config publications must each reach surviving observers");
+                    toolNotifications == 1 && survivor.autoFilterRegions().has_value(),
+                "auto filter and nested tool publications must each reach surviving observers");
     }
 }
 
@@ -683,13 +668,14 @@ void nativeCursorSynchronizationPreservesConsumedStyle() {
         bool eventFilter(QObject*, QEvent* event) override {
             if (event->type() == QEvent::CursorChange && !synchronized) {
                 synchronized = true;
-                require(canvas->setCanvasSnapConfig(canvas->canvasSnapConfig()),
+                require(canvas->setCanvasSpotlightConfig(canvas->canvasSpotlightConfig()),
                         "native cursor observer can synchronize unchanged config");
             }
             return false;
         }
     };
-    SnowCanvasWidget canvas;
+    SnowCanvasRuntime canvasRuntime;
+    SnowCanvasWidget canvas{canvasRuntime};
     canvas.resize(320, 200);
     require(canvas.setCanvasTool(SnowCanvasTool::FreeDraw),
             "prepare native cursor publication fixture");

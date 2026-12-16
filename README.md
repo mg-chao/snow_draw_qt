@@ -1,9 +1,23 @@
 # snow_draw_qt
 
-Snow Draw Qt provides the Qt canvas, input handling, rendering, demo and tests
-for [Snow Draw Engine](https://github.com/mg-chao/snow-draw-engine).
-Link the `snow_draw_qt` CMake target and include
-`<snow_draw_qt/snow_canvas_widget.h>` to use the widget.
+Snow Draw Qt connects Snow Shot's Qt views to
+[Snow Draw Engine](https://github.com/mg-chao/snow-draw-engine). Its API follows
+Snow Shot's requirements.
+
+Link the `snow_draw_qt` CMake target. The host owns the drawing runtime and can
+share it across views. Declare the runtime first so it outlives the widgets.
+
+```cpp
+#include <snow_draw_qt/snow_canvas_runtime.h>
+#include <snow_draw_qt/snow_canvas_widget.h>
+
+SnowCanvasRuntime runtime;
+SnowCanvasWidget canvas(runtime);
+```
+
+The host controls viewport zoom. For toolbar changes, read
+`canvasStyleToolbarState()` and submit edits through `applyStyleEdit()`.
+Use `setDecorationRenderAreas()` to update watermark and spotlight bounds together.
 
 ## Build in Snow Apps
 

@@ -450,7 +450,6 @@ void publicCanvasDtosUseExactCompleteEquality() {
     changedToolbar.serialNumberStyle.number = 9;
     requireUnequalPair(toolbar, changedToolbar, "serial style should participate");
     REQUIRE_TOOLBAR_CHANGE(textStyleMixed, 1u);
-    REQUIRE_TOOLBAR_CHANGE(canEditArrowText, true);
     REQUIRE_TOOLBAR_CHANGE(serialNumberStyleMixed, 2u);
     REQUIRE_TOOLBAR_CHANGE(shapeStyleMixed, 4u);
     changedToolbar = toolbar;
@@ -459,22 +458,6 @@ void publicCanvasDtosUseExactCompleteEquality() {
     REQUIRE_TOOLBAR_CHANGE(filterStyleMixed, 8u);
     REQUIRE_TOOLBAR_CHANGE(brushEraserStyle, (SnowCanvasBrushEraserStyle{42.0}));
 #undef REQUIRE_TOOLBAR_CHANGE
-
-    SnowCanvasSerialNumberToolbarState serialToolbar;
-    requireEqualPair(serialToolbar, "identical serial-number toolbar states should compare equal");
-#define REQUIRE_SERIAL_TOOLBAR_CHANGE(field, value)                                                \
-    do {                                                                                           \
-        auto changed = serialToolbar;                                                              \
-        changed.field = value;                                                                     \
-        requireUnequalPair(serialToolbar, changed,                                                 \
-                           "serial-number toolbar field should participate");                      \
-    } while (false)
-    REQUIRE_SERIAL_TOOLBAR_CHANGE(visible, true);
-    REQUIRE_SERIAL_TOOLBAR_CHANGE(geometry, QRectF(1, 2, 3, 4));
-    REQUIRE_SERIAL_TOOLBAR_CHANGE(canDecrease, true);
-    REQUIRE_SERIAL_TOOLBAR_CHANGE(canIncrease, true);
-    REQUIRE_SERIAL_TOOLBAR_CHANGE(canCreateText, true);
-#undef REQUIRE_SERIAL_TOOLBAR_CHANGE
 }
 
 SnowCanvasStyleDefaults customStyleDefaults() {

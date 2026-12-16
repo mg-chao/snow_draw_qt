@@ -9,24 +9,6 @@ bool hasViewport(SnowRuntime runtime, SnowViewport viewport) {
     return runtime != nullptr && viewport != nullptr;
 }
 
-bool setSnapConfigRaw(SnowRuntime runtime, SnowViewport viewport, SnowSnapConfig* config,
-                      SnowChangedViewportList* changedViewports) {
-    return snow_viewport_set_snap_config_ex(runtime, viewport, config, changedViewports) == SNOW_OK;
-}
-
-bool getSnapConfigRaw(SnowRuntime runtime, SnowViewport viewport, SnowSnapConfig* config) {
-    return snow_viewport_get_snap_config(runtime, viewport, config) == SNOW_OK;
-}
-
-bool setGridConfigRaw(SnowRuntime runtime, SnowViewport viewport, SnowGridConfig* config,
-                      SnowChangedViewportList* changedViewports) {
-    return snow_viewport_set_grid_config_ex(runtime, viewport, config, changedViewports) == SNOW_OK;
-}
-
-bool getGridConfigRaw(SnowRuntime runtime, SnowViewport viewport, SnowGridConfig* config) {
-    return snow_viewport_get_grid_config(runtime, viewport, config) == SNOW_OK;
-}
-
 } // namespace
 
 SnowTextCommitDraft CommitTextRequest::toAbi() const {
@@ -512,38 +494,6 @@ MutationResult setSerialNumberStyle(SnowRuntime runtime, SnowViewport viewport,
     return result;
 }
 
-PairedMutationResult setSnapConfig(SnowRuntime runtime, SnowViewport viewport,
-                                   SnowSnapConfig config) {
-    PairedMutationResult result;
-    if (!hasViewport(runtime, viewport)) {
-        return result;
-    }
-
-    if (!setSnapConfigRaw(runtime, viewport, &config, result.firstChangedViewports.outParam())) {
-        return result;
-    }
-
-    if (config.enabled == 0) {
-        result.success = true;
-        return result;
-    }
-
-    SnowGridConfig gridConfig{};
-    if (!getGridConfigRaw(runtime, viewport, &gridConfig)) {
-        return result;
-    }
-    if (gridConfig.enabled != 0) {
-        gridConfig.enabled = 0;
-        if (!setGridConfigRaw(runtime, viewport, &gridConfig,
-                              result.secondChangedViewports.outParam())) {
-            return result;
-        }
-    }
-
-    result.success = true;
-    return result;
-}
-
 MutationResult setSnapGuideTargets(SnowRuntime runtime, SnowViewport viewport,
                                    const double* verticalXs, size_t verticalCount,
                                    const double* horizontalYs, size_t horizontalCount) {
@@ -554,38 +504,6 @@ MutationResult setSnapGuideTargets(SnowRuntime runtime, SnowViewport viewport,
     result.success = snow_viewport_set_snap_guide_targets_ex(
                          runtime, viewport, verticalXs, verticalCount, horizontalYs,
                          horizontalCount, result.changedViewports.outParam()) == SNOW_OK;
-    return result;
-}
-
-PairedMutationResult setGridConfig(SnowRuntime runtime, SnowViewport viewport,
-                                   SnowGridConfig config) {
-    PairedMutationResult result;
-    if (!hasViewport(runtime, viewport)) {
-        return result;
-    }
-
-    if (!setGridConfigRaw(runtime, viewport, &config, result.firstChangedViewports.outParam())) {
-        return result;
-    }
-
-    if (config.enabled == 0) {
-        result.success = true;
-        return result;
-    }
-
-    SnowSnapConfig snapConfig{};
-    if (!getSnapConfigRaw(runtime, viewport, &snapConfig)) {
-        return result;
-    }
-    if (snapConfig.enabled != 0) {
-        snapConfig.enabled = 0;
-        if (!setSnapConfigRaw(runtime, viewport, &snapConfig,
-                              result.secondChangedViewports.outParam())) {
-            return result;
-        }
-    }
-
-    result.success = true;
     return result;
 }
 

@@ -131,7 +131,6 @@ struct SceneRenderRequest {
     bool clearBackgroundEnabled = true;
     SnowCanvasSmartEraseSnapshot smartErase{};
     const SceneExecutionPlan* executionPlan = nullptr;
-    const std::vector<SnowSceneRenderRun>* renderPlan = nullptr;
     bool enableOriginalBackgroundCache = false;
     // Canvas-space originals remain independent of viewport/filter scratch rasters.
     const QList<SnowCanvasBaseImageSource>* baseImageSources = nullptr;
@@ -157,6 +156,8 @@ void renderSpotlightBackdrop(QPainter& painter, const SceneRenderRequest& reques
                              const QRegion& exposedRegion);
 
 QColor toQColor(const SnowColorRgba8& color);
+void clearSurface(QPainter& painter, const QRect& widgetRect, const SnowColorRgba8& color,
+                  const SnowCanvasCustomRenderer* renderer);
 void copyPainterFontAndHints(QPainter& destination, const QPainter& source);
 std::size_t hatchTextureCacheEntryCountForCurrentThread();
 FilterRenderDiagnostics filterRenderDiagnosticsForCurrentThread();
@@ -183,9 +184,5 @@ void renderOverlayItems(QPainter& painter, const OverlayDisplayInfo& displayInfo
 void renderOverlayItems(QPainter& painter, const OverlayDisplayInfo& displayInfo,
                         const SnowOverlayDisplayItem* overlayItems, std::uint32_t overlayItemCount,
                         const QRegion& exposedRegion);
-
-void drawDirtyRectOverlay(QPainter& painter, const SnowDirtyRect* dirtyRects,
-                          std::uint32_t dirtyRectCount, const QColor& stroke, const QColor& fill,
-                          int paddingPx = 1);
 
 } // namespace snow_canvas_renderer

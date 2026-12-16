@@ -1,7 +1,6 @@
 #include "snow_canvas_lifecycle.h"
 
 #include "snow_canvas_display_cache.h"
-#include "snow_canvas_state.h"
 #include "snow_canvas_viewport.h"
 
 namespace snow_canvas_lifecycle {
@@ -11,8 +10,7 @@ bool hasViewport(SnowRuntime runtime, const SnowCanvasViewport& viewport) {
 }
 
 InitializeEngineResult initializeEngine(SnowRuntime runtime, SnowCanvasViewport& viewport,
-                                        SnowCanvasDisplayCache& displayCache,
-                                        snow_canvas_state::Store& state) {
+                                        SnowCanvasDisplayCache& displayCache) {
     InitializeEngineResult result;
     if (runtime == nullptr) {
         viewport.reset();
@@ -20,7 +18,6 @@ InitializeEngineResult initializeEngine(SnowRuntime runtime, SnowCanvasViewport&
     }
 
     const SnowEngineConfig config = snow_canvas_viewport::defaultEngineConfig();
-    state.applyEngineConfigDefaults(config);
     displayCache.setClearColor(config.clear_color);
 
     if (!viewport.create(runtime, config)) {

@@ -7,9 +7,7 @@
 #include "snow_canvas_lifecycle.h"
 #include "snow_canvas_pen_mask_atlas.h"
 #include "snow_canvas_renderer.h"
-#include "snow_canvas_compositor.h"
 #include "snow_canvas_spotlight_renderer.h"
-#include "snow_canvas_state.h"
 #include "snow_canvas_viewport.h"
 
 #include <QPainter>
@@ -116,13 +114,11 @@ void renderSources(QPainter& painter, const ExportProjection& projection,
 }
 
 bool synchronizeRuntimeScene(SnowRuntime runtime, const ExportProjection& projection,
-                             SnowCanvasViewport& viewport, SnowCanvasDisplayCache& displayCache,
-                             snow_canvas_state::Store& state) {
+                             SnowCanvasViewport& viewport, SnowCanvasDisplayCache& displayCache) {
     if (runtime == nullptr) {
         return false;
     }
-    if (!snow_canvas_lifecycle::initializeEngine(runtime, viewport, displayCache, state)
-             .hasViewport) {
+    if (!snow_canvas_lifecycle::initializeEngine(runtime, viewport, displayCache).hasViewport) {
         return false;
     }
 
@@ -198,14 +194,6 @@ struct ExportScene {
     }
 };
 
-void renderExportDecorations(QPainter& painter, const ExportScene& scene) {
-    snow_canvas_compositor::Frame decorations;
-    decorations.sceneInfo = &scene.sceneInfo;
-    decorations.watermarkInfo = &scene.watermarkInfo;
-    snow_canvas_compositor::renderDocumentDecorations(
-        painter, decorations, snow_canvas_renderer::WatermarkRenderPurpose::ImageExport);
-}
-
 void renderRuntimeScene(QPainter& painter, const ExportProjection& projection,
                         const QImage& background, SnowCanvasDisplayCache& displayCache,
                         const SnowCanvasSmartEraseSnapshot& smartErase,
@@ -266,7 +254,7 @@ void renderRuntimeScene(QPainter& painter, const ExportProjection& projection,
     request.baseImageSources = &baseImageSources;
     snow_canvas_renderer::renderSceneItems(request);
     if (!exposed)
-        renderExportDecorations(painter, *preparedScene);
+        snow_canvas_renderer::renderWatermark(painter, preparedScene->watermarkInfo);
     painter.restore();
     g_renderDiagnostics.peakScratchPoolBytes =
         std::max(g_renderDiagnostics.peakScratchPoolBytes, workspace.diagnostics().peakPoolBytes);
@@ -360,13 +348,11 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
     configureExportPainter(painter, rasterScale);
     SnowCanvasViewport viewport;
     SnowCanvasDisplayCache displayCache;
-    snow_canvas_state::Store state;
     QList<SnowCanvasBaseImageSource> baseImageSources;
     baseImageSources.reserve(sources.size());
     for (const auto& source : sources)
         baseImageSources.append({source.image, source.canvasRect, source.coverage});
-    const bool synchronized =
-        synchronizeRuntimeScene(runtime, projection, viewport, displayCache, state);
+    const bool synchronized = synchronizeRuntimeScene(runtime, projection, viewport, displayCache);
     const auto paintOverlay = [&](QPainter& target) {
         if (!backgroundOverlay)
             return true;
@@ -602,12 +588,11 @@ QImage renderTilesToImage(SnowRuntime runtime, const QRectF& sourceFrame,
     output.setDevicePixelRatio(rasterScale);
     SnowCanvasViewport viewport;
     SnowCanvasDisplayCache displayCache;
-    snow_canvas_state::Store state;
     const bool hasContent = snow_runtime_has_document_content(runtime) != 0 ||
                             snow_canvas_smart_erase::hasItems(smartErase);
     // Empty documents need no viewport or scene plan. In particular, sparse
     // source positions must not expand the engine's visible spatial query.
-    if (hasContent && !synchronizeRuntimeScene(runtime, projection, viewport, displayCache, state))
+    if (hasContent && !synchronizeRuntimeScene(runtime, projection, viewport, displayCache))
         return {};
     QList<SnowCanvasBaseImageSource> baseSources;
     for (const auto& source : sources)
@@ -670,7 +655,7 @@ QImage renderTilesToImage(SnowRuntime runtime, const QRectF& sourceFrame,
             painter.setClipRect(QRect(tile.destination, tile.sourcePixels.size()));
             painter.translate(tile.destination - tile.sourcePixels.topLeft());
             painter.scale(projection.scaleX(), projection.scaleY());
-            renderExportDecorations(painter, *scene);
+            snow_canvas_renderer::renderWatermark(painter, scene->watermarkInfo);
             painter.restore();
         }
     }

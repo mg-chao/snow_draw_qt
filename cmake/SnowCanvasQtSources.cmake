@@ -19,8 +19,6 @@ set(SNOW_CANVAS_QT_SOURCES
     src/core/snow_canvas_cursor_controller.cpp
     src/core/snow_canvas_cursor_controller.h
     src/core/snow_canvas_element_id.h
-    src/core/snow_canvas_event_flow.cpp
-    src/core/snow_canvas_event_flow.h
     src/core/snow_canvas_ffi_handles.h
     src/core/snow_canvas_input_adapter.cpp
     src/core/snow_canvas_input_adapter.h
@@ -39,18 +37,14 @@ set(SNOW_CANVAS_QT_SOURCES
     src/core/snow_canvas_runtime_thread_affinity.h
     src/core/snow_canvas_state.cpp
     src/core/snow_canvas_state.h
-    src/core/snow_canvas_sync_plan.cpp
-    src/core/snow_canvas_sync_plan.h
     src/core/snow_canvas_type_conversions.cpp
     src/core/snow_canvas_type_conversions.h
     src/core/snow_canvas_utf8.cpp
     src/core/snow_canvas_utf8.h
     src/core/snow_canvas_viewport.cpp
     src/core/snow_canvas_viewport.h
-    src/rendering/snow_canvas_compositor.cpp
     src/rendering/snow_canvas_background_restore.cpp
     src/rendering/snow_canvas_background_restore.h
-    src/rendering/snow_canvas_compositor.h
     src/rendering/snow_canvas_custom_renderer.cpp
     src/rendering/snow_canvas_damage.cpp
     src/rendering/snow_canvas_damage.h
@@ -129,10 +123,6 @@ set(SNOW_CANVAS_QT_SOURCES
     src/widget/snow_canvas_widget_display_state.h
     src/widget/snow_canvas_widget_input_handler.cpp
     src/widget/snow_canvas_widget_input_handler.h
-    src/widget/snow_canvas_widget_keyboard_flow.cpp
-    src/widget/snow_canvas_widget_keyboard_flow.h
-    src/widget/snow_canvas_widget_paint_frame.cpp
-    src/widget/snow_canvas_widget_paint_frame.h
     src/widget/snow_canvas_widget_pointer_flow.cpp
     src/widget/snow_canvas_widget_pointer_flow.h
     src/widget/snow_canvas_widget_repaint.cpp
@@ -141,8 +131,6 @@ set(SNOW_CANVAS_QT_SOURCES
     src/widget/snow_canvas_widget_runtime_binding.h
     src/widget/snow_canvas_widget_selection_hit_testing.cpp
     src/widget/snow_canvas_widget_selection_hit_testing.h
-    src/widget/snow_canvas_widget_sync.cpp
-    src/widget/snow_canvas_widget_sync.h
     src/widget/snow_canvas_widget_text_interaction.cpp
     src/widget/snow_canvas_widget_text_interaction.h
     include/snow_draw_qt/snow_canvas_export_types.h

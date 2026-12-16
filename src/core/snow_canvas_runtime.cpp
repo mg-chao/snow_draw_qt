@@ -443,18 +443,6 @@ quint64 SnowCanvasRuntime::hostHistoryState(int direction) const {
     return state;
 }
 
-bool SnowCanvasRuntime::commitHostHistoryState(quint64 state) {
-    if (!isOwnerThread())
-        return false;
-    SnowChangedViewportList changed = nullptr;
-    const bool ok =
-        snow_runtime_commit_host_history_state(m_impl->handle(), state, &changed) == SNOW_OK;
-    if (ok)
-        m_impl->syncChangedViewports(changed);
-    snow_changed_viewports_destroy(changed);
-    return ok;
-}
-
 void SnowCanvasRuntime::Impl::publishHostStrip(SnowChangedViewportList changed,
                                                const QList<SnowCanvasBaseImageSource>& sources,
                                                const std::function<void()>& installRaster) {
@@ -566,12 +554,6 @@ QImage SnowCanvasRuntime::renderImageSourcesToImage(const QRectF& canvasRect,
                                                     const QRect& outputPixelRect) {
     return snow_canvas_export::renderImageSourcesToImage(canvasRect, outputSize, sources,
                                                          outputPixelRect);
-}
-
-QImage SnowCanvasRuntime::renderToImage(const QRectF& virtualSelectionRect, const QSize& outputSize,
-                                        const QList<CanvasExportSource>& sources,
-                                        const QImage& background) {
-    return renderToImage(virtualSelectionRect, outputSize, sources, background, {});
 }
 
 QImage
@@ -755,14 +737,6 @@ bool SnowCanvasRuntimeEditor::setBracketStyleFromToolbar(const SnowCanvasBracket
     });
 }
 
-bool SnowCanvasRuntimeEditor::adjustAngleValue(double deltaRadians) {
-    if (!std::isfinite(deltaRadians))
-        return false;
-    return m_impl->mutate([&](auto r, auto v, auto changed) {
-        return snow_viewport_adjust_angle_value_ex(r, v, deltaRadians, changed);
-    });
-}
-
 bool SnowCanvasRuntimeEditor::setMagnifierStyleFromToolbar(const SnowCanvasMagnifierStyle& style,
                                                            quint32 properties,
                                                            bool creationDefaults) {
@@ -775,12 +749,6 @@ bool SnowCanvasRuntimeEditor::setMagnifierStyleFromToolbar(const SnowCanvasMagni
     });
 }
 
-bool SnowCanvasRuntimeEditor::setDistanceCreationPixelScale(const QSizeF& scale) {
-    return m_impl->mutate([&](auto r, auto v, auto changed) {
-        return snow_viewport_set_distance_pixel_scale_ex(r, v, scale.width(), scale.height(),
-                                                         changed);
-    });
-}
 bool SnowCanvasRuntimeEditor::setShapeStyleFromToolbar(const SnowCanvasShapeStyle& style,
                                                        quint32 properties,
                                                        SnowCanvasShapeKind kind) {
@@ -795,13 +763,6 @@ bool SnowCanvasRuntimeEditor::setTextStyleFromToolbar(const SnowCanvasTextStyle&
     const auto value = snow_canvas_types::toEngineTextStyle(style);
     return m_impl->mutate([&](auto r, auto v, auto changed) {
         return snow_viewport_patch_text_style_ex(r, v, &value, properties, nullptr, 0, changed);
-    });
-}
-bool SnowCanvasRuntimeEditor::setSerialNumberStyleFromToolbar(
-    const SnowCanvasSerialNumberStyle& style) {
-    const auto value = snow_canvas_types::toEngineSerialNumberStyle(style);
-    return m_impl->mutate([&](auto r, auto v, auto changed) {
-        return snow_viewport_set_serial_number_style_ex(r, v, &value, changed);
     });
 }
 bool SnowCanvasRuntimeEditor::setSerialNumberStyleFromToolbar(

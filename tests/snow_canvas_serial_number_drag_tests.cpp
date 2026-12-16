@@ -192,7 +192,9 @@ void numericTypeReachesExportAndSurvivesHistory() {
     const QImage letters = runtime.renderToImage(region, QSize(300, 300), {});
     require(!letters.isNull(), "formatted sequence exports successfully");
     style.numericType = SnowCanvasSerialNumberNumericType::Roman;
-    require(editor.setSerialNumberStyleFromToolbar(style), "change numeric format");
+    require(
+        editor.setSerialNumberStyleFromToolbar(style, SnowCanvasSerialNumberStyleMixedNumericType),
+        "change numeric format");
     auto expectedSerial = serial;
     expectedSerial.insert(QStringLiteral("numeric_type"), QStringLiteral("Roman"));
     require(payload(runtime, QStringLiteral("SerialNumber")) == expectedSerial,

@@ -9,10 +9,6 @@
 class SnowCanvasDisplayCache;
 class SnowCanvasViewport;
 
-namespace snow_canvas_state {
-class Store;
-}
-
 namespace snow_canvas_lifecycle {
 
 struct InitializeEngineResult {
@@ -22,8 +18,7 @@ struct InitializeEngineResult {
 
 bool hasViewport(SnowRuntime runtime, const SnowCanvasViewport& viewport);
 InitializeEngineResult initializeEngine(SnowRuntime runtime, SnowCanvasViewport& viewport,
-                                        SnowCanvasDisplayCache& displayCache,
-                                        snow_canvas_state::Store& state);
+                                        SnowCanvasDisplayCache& displayCache);
 bool setSurfaceSize(SnowRuntime runtime, const SnowCanvasViewport& viewport, const QSize& size);
 bool setCamera(SnowRuntime runtime, const SnowCanvasViewport& viewport, double centerX,
                double centerY, double zoom);

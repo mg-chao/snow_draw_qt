@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
     ScopedRuntimeHandle runtime;
     SnowCanvasViewport viewport;
     ScopedChangedViewportList toolChange;
-    if (snow_runtime_create(runtime.outParam()) != SNOW_OK ||
+    if (snow_runtime_create_with_config(nullptr, runtime.outParam()) != SNOW_OK ||
         !viewport.create(runtime.get(), snow_canvas_viewport::defaultEngineConfig()) ||
         snow_viewport_set_surface_size(runtime.get(), viewport.get(), 1920, 1080) != SNOW_OK ||
         snow_viewport_set_active_tool_ex(runtime.get(), viewport.get(), SNOW_ACTIVE_TOOL_PEN_FILTER,

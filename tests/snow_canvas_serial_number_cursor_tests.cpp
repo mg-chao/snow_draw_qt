@@ -30,7 +30,8 @@ struct Fixture {
     SnowViewport viewport = nullptr;
 
     Fixture() {
-        require(snow_runtime_create(runtime.outParam()) == SNOW_OK, "create cursor runtime");
+        require(snow_runtime_create_with_config(nullptr, runtime.outParam()) == SNOW_OK,
+                "create cursor runtime");
         const auto config = snow_canvas_viewport::defaultEngineConfig();
         require(snow_viewport_create(runtime.get(), &config, &viewport) == SNOW_OK,
                 "create cursor viewport");

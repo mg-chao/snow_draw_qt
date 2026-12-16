@@ -1130,9 +1130,8 @@ void SnowCanvasWidget::setCrosshairCursorFactory(CrosshairCursorFactory factory)
 }
 
 SnowCanvasStyleToolbarState SnowCanvasWidget::Impl::canvasStyleToolbarState() const {
-    SnowCanvasStyleToolbarState state = snow_canvas_types::toCanvasStyleToolbarState(
-        displayState.snapshot().styleToolbarState, displayState.snapshot().symbolType,
-        displayState.snapshot().symbolWidth);
+    SnowCanvasStyleToolbarState state =
+        snow_canvas_types::toCanvasStyleToolbarState(displayState.snapshot().styleToolbarState);
     if (textInteraction.isActive()) {
         if (!textInteraction.session().isDistanceValue() &&
             (textInteraction.session().activeDraftHasExistingElement() ||
@@ -1177,8 +1176,7 @@ bool SnowCanvasWidget::Impl::setCanvasBracketStyle(const SnowCanvasBracketStyle&
     return applyMutation([&]() {
         return snow_canvas_commands::setBracketStylePatch(
             runtimeBinding.engine(), runtimeBinding.viewportHandle(),
-            snow_canvas_types::toEngineBracketStyle(style),
-            static_cast<SnowSymbolType>(style.symbolType), style.symbolWidth, properties);
+            snow_canvas_types::toEngineBracketStyle(style), properties);
     });
 }
 

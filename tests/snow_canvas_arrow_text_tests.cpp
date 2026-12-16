@@ -441,24 +441,24 @@ void arrowLabelRemeasuresAfterHostFontChange() {
     const SnowRuntime engine = snow_canvas_runtime::Access::handle(runtime);
     SnowCanvasViewport inspection;
     require(inspection.create(engine, snow_canvas_viewport::defaultEngineConfig()),
-            "create legacy measurement inspection viewport");
+            "create measurement inspection viewport");
     require(snow_viewport_invalidate_arrow_text_layouts(engine, inspection.get()) == SNOW_OK,
-            "invalidate before testing legacy host measurements");
+            "invalidate before supplying new host measurements");
     SnowArrowTextLayoutRequest request{};
     std::uint32_t count = 0;
     require(snow_viewport_get_arrow_text_layout_requests(engine, inspection.get(), &request, 1,
                                                          &count) == SNOW_OK &&
                 count == 1,
             "one pending measurement after invalidation");
-    const SnowArrowTextLayoutResult legacy{request.info.id, request.key, {100, 25, 95, 25}};
+    const SnowArrowTextLayoutMetrics metrics{request.info.id, request.key, {100, 25, 95, 25}, 0, 0};
     ScopedChangedViewportList changed;
-    require(snow_viewport_apply_arrow_text_layouts_ex(engine, inspection.get(), &legacy, 1,
-                                                      changed.outParam()) == SNOW_OK,
-            "the original result structure and C entry point remain supported");
+    require(snow_viewport_apply_arrow_text_layout_metrics_ex(engine, inspection.get(), &metrics, 1,
+                                                             changed.outParam()) == SNOW_OK,
+            "accept measurements without a known natural width");
     require(snow_viewport_get_arrow_text_layout_requests(engine, inspection.get(), nullptr, 0,
                                                          &count) == SNOW_OK &&
                 count == 0,
-            "legacy measurements satisfy the exact constraint");
+            "measurements satisfy the exact constraint");
 }
 
 void arrowRatioEditsRenderAndRoundTrip() {

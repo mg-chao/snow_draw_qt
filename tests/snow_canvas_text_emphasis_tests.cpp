@@ -8,6 +8,7 @@
 #include "snow_canvas_runtime_access.h"
 #include "snow_canvas_viewport.h"
 #include "snow_canvas_ffi_handles.h"
+#include "snow_canvas_creation_style_test_support.h"
 #include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_draw_qt/snow_canvas_widget.h"
 
@@ -192,8 +193,7 @@ void documentHistoryAndExportsPreserveEmphasis() {
     style.italic = true;
     require(canvas.setCanvasTextStyle(style), "set styled text defaults");
     const QByteArray text("Export fj Wavy");
-    require(snow_viewport_create_text(handle, viewport.get(), 0, 0, text.constData(),
-                                      static_cast<std::uint32_t>(text.size()), 320, 70) == SNOW_OK,
+    require(commitStandaloneTestText(handle, viewport.get(), 0, 0, text, 320, 70),
             "create bold italic text");
     const auto saved = runtime.serializeDocumentSession();
     const auto styled = runtime.renderToImage(QRectF(-200, -80, 400, 160), QSize(400, 160), {});

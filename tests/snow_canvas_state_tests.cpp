@@ -125,6 +125,26 @@ void strokeRenderingStylesRoundTripAndPatchIndependently() {
             "invalid sequence stroke types are rejected before crossing the C ABI");
 }
 
+void symbolStyleRoundTripsAndSynchronizes() {
+    SnowCanvasBracketStyle style;
+    style.symbolType = SnowCanvasSymbolType::Cross;
+    style.symbolWidth = 48.0;
+    style.strokeWidth = 5.0;
+    const auto engineStyle = snow_canvas_types::toEngineBracketStyle(style);
+    require(snow_canvas_types::toCanvasBracketStyle(engineStyle) == style,
+            "symbol type and width travel with the stroke");
+    snow_canvas_state::Snapshot before;
+    before.styleToolbarState.bracket_style = engineStyle;
+    auto after = before;
+    after.styleToolbarState.bracket_style.symbol_type = SNOW_SYMBOL_CHECK_MARK;
+    require(snow_canvas_state::diffSnapshots(before, after).styleToolbarChanged,
+            "a symbol type change refreshes the toolbar");
+    after = before;
+    after.styleToolbarState.bracket_style.symbol_width = 64.0;
+    require(snow_canvas_state::diffSnapshots(before, after).styleToolbarChanged,
+            "a symbol width change refreshes the toolbar");
+}
+
 void magnifierStylePatchesAndSynchronization() {
     SnowCanvasMagnifierStyle style;
     require(style.factor == 2.0 &&
@@ -848,15 +868,7 @@ void serializedSnapshotsOwnBytesAndPreserveUndoAndRedo() {
                 !runtime.applyAnnotationTransaction(annotation).isEmpty() && runtime.undo(),
             "create a document with both undo and redo history");
     const QByteArray snapshot = runtime.serializeDocumentSession();
-    const auto handle = snow_canvas_runtime::Access::handle(runtime);
-    std::size_t size = 0;
-    require(snow_runtime_serialize_document_session(handle, nullptr, 0, &size) == SNOW_OK,
-            "query legacy snapshot size");
-    QByteArray legacy(qsizetype(size), Qt::Uninitialized);
-    require(snow_runtime_serialize_document_session(
-                handle, reinterpret_cast<std::uint8_t*>(legacy.data()), size, &size) == SNOW_OK &&
-                snapshot == legacy,
-            "single-serialization snapshots preserve every legacy session byte");
+    require(!snapshot.isEmpty(), "serialize the session before destroying its runtime");
     runtime.destroyAsync();
     SnowCanvasRuntime restored;
     require(restored.restoreDocumentSession(snapshot) && restored.canUndo() && restored.canRedo(),
@@ -873,6 +885,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     strokeRenderingStylesRoundTripAndPatchIndependently();
+    symbolStyleRoundTripsAndSynchronizes();
     magnifierStylePatchesAndSynchronization();
     serialNumberStrokePatchesPreserveOtherProperties();
     filterStyleParticipatesInToolbarStateDiffs();

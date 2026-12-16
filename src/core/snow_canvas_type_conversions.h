@@ -49,8 +49,7 @@ SnowMagnifierStyle toEngineMagnifierStyle(const SnowCanvasMagnifierStyle& style)
 bool validAngleStyle(const SnowCanvasAngleStyle& style);
 bool validBracketStyle(const SnowCanvasBracketStyle& style);
 SnowCanvasAngleStyle toCanvasAngleStyle(const SnowAngleStyle& style);
-SnowCanvasBracketStyle toCanvasBracketStyle(const SnowBracketStyle& style,
-                                            SnowSymbolType symbolType, double symbolWidth);
+SnowCanvasBracketStyle toCanvasBracketStyle(const SnowBracketStyle& style);
 SnowAngleStyle toEngineAngleStyle(const SnowCanvasAngleStyle& style);
 SnowBracketStyle toEngineBracketStyle(const SnowCanvasBracketStyle& style);
 SnowCanvasDistanceStyle toCanvasDistanceStyle(const SnowDistanceStyle& style);
@@ -62,10 +61,7 @@ SnowTextStyle toEngineTextStyle(const SnowCanvasTextStyle& style);
 SnowCanvasSerialNumberStyle toCanvasSerialNumberStyle(const SnowSerialNumberStyle& style);
 SnowSerialNumberStyle toEngineSerialNumberStyle(const SnowCanvasSerialNumberStyle& style);
 
-SnowCanvasStyleToolbarState
-toCanvasStyleToolbarState(const SnowStyleToolbarState& state,
-                          SnowSymbolType symbolType = SNOW_SYMBOL_BRACKET,
-                          double symbolWidth = 24.0);
+SnowCanvasStyleToolbarState toCanvasStyleToolbarState(const SnowStyleToolbarState& state);
 
 SnowCanvasHistoryState toCanvasHistoryState(const SnowHistoryState& state);
 

@@ -92,6 +92,8 @@ bool styleToolbarStatesEqual(const SnowStyleToolbarState& lhs, const SnowStyleTo
            colorsEqual(lhs.bracket_style.stroke, rhs.bracket_style.stroke) &&
            lhs.angle_style.stroke_width == rhs.angle_style.stroke_width &&
            lhs.bracket_style.stroke_width == rhs.bracket_style.stroke_width &&
+           lhs.bracket_style.symbol_type == rhs.bracket_style.symbol_type &&
+           lhs.bracket_style.symbol_width == rhs.bracket_style.symbol_width &&
            lhs.angle_style.unit == rhs.angle_style.unit &&
            lhs.angle_style.angle_type == rhs.angle_style.angle_type &&
            lhs.angle_style.decimal_places == rhs.angle_style.decimal_places &&
@@ -146,8 +148,7 @@ bool historyStatesEqual(const SnowHistoryState& lhs, const SnowHistoryState& rhs
 Changes diffSnapshots(const Snapshot& previous, const Snapshot& next) {
     return Changes{
         previous.activeTool != next.activeTool,
-        previous.symbolType != next.symbolType || previous.symbolWidth != next.symbolWidth ||
-            !styleToolbarStatesEqual(previous.styleToolbarState, next.styleToolbarState) ||
+        !styleToolbarStatesEqual(previous.styleToolbarState, next.styleToolbarState) ||
             !watermarkConfigsEqual(previous.watermarkConfig, next.watermarkConfig) ||
             !spotlightConfigsEqual(previous.spotlightConfig, next.spotlightConfig),
         !historyStatesEqual(previous.historyState, next.historyState),
@@ -163,9 +164,8 @@ bool readSnapshot(SnowRuntime runtime, SnowViewport viewport, Snapshot* outSnaps
     if (snow_viewport_get_active_tool(runtime, viewport, &snapshot.activeTool) != SNOW_OK) {
         return false;
     }
-    if (snow_viewport_get_style_toolbar_state_v3(runtime, viewport, &snapshot.styleToolbarState,
-                                                 &snapshot.symbolType,
-                                                 &snapshot.symbolWidth) != SNOW_OK) {
+    if (snow_viewport_get_style_toolbar_state(runtime, viewport, &snapshot.styleToolbarState) !=
+        SNOW_OK) {
         return false;
     }
     if (snow_viewport_get_watermark_config(runtime, viewport, &snapshot.watermarkConfig) !=

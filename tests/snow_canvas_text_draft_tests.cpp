@@ -20,6 +20,7 @@
 #include "snow_canvas_runtime_access.h"
 #include "snow_canvas_viewport.h"
 #include "snow_canvas_ffi_handles.h"
+#include "snow_canvas_creation_style_test_support.h"
 #include "snow_canvas_widget_selection_hit_testing.h"
 #include "snow_canvas_widget_pointer_flow.h"
 #include "snow_canvas_widget_repaint.h"
@@ -691,7 +692,7 @@ void textMeasurementBuildsAutoResizeLayoutOverridesFromSnapshots() {
 
 void textEditTargetResolvesCreateHitAndSelectedText() {
     ScopedRuntimeHandle runtime;
-    require(snow_runtime_create(runtime.outParam()) == SNOW_OK,
+    require(snow_runtime_create_with_config(nullptr, runtime.outParam()) == SNOW_OK,
             "runtime creation should succeed for text edit target tests");
 
     SnowCanvasViewport viewport;
@@ -718,9 +719,7 @@ void textEditTargetResolvesCreateHitAndSelectedText() {
     requireNear(createdValue.center_y, createPoint.y(), "created text edit target center y");
 
     const QByteArray text = QByteArrayLiteral("target");
-    require(snow_viewport_create_text(runtime.get(), viewport.get(), 50.0, 60.0, text.constData(),
-                                      static_cast<std::uint32_t>(text.size()), 40.0,
-                                      20.0) == SNOW_OK,
+    require(commitStandaloneTestText(runtime.get(), viewport.get(), 50.0, 60.0, text, 40.0, 20.0),
             "runtime should create text for edit target hit testing");
 
     const QPointF hitPoint(50.0, 60.0);
@@ -1263,7 +1262,7 @@ void textEditorCaretBlinksResetsAndHonorsSystemFlashTime() {
     QApplication::setCursorFlashTime(kFlashTimeMs);
 
     ScopedRuntimeHandle runtime;
-    require(snow_runtime_create(runtime.outParam()) == SNOW_OK,
+    require(snow_runtime_create_with_config(nullptr, runtime.outParam()) == SNOW_OK,
             "runtime creation should succeed for text caret blink tests");
     SnowCanvasViewport viewport;
     require(viewport.create(runtime.get(), snow_canvas_viewport::defaultEngineConfig()),
@@ -1714,7 +1713,7 @@ void selectionHitTestingDistinguishesMoveFromHandles() {
 
 void textEditorActivationPreservesSelectToolSelectionBox() {
     ScopedRuntimeHandle runtime;
-    require(snow_runtime_create(runtime.outParam()) == SNOW_OK,
+    require(snow_runtime_create_with_config(nullptr, runtime.outParam()) == SNOW_OK,
             "runtime creation should succeed for selection box consistency");
 
     SnowCanvasViewport viewport;
@@ -1725,9 +1724,7 @@ void textEditorActivationPreservesSelectToolSelectionBox() {
             "selection box consistency viewport should accept its surface size");
 
     const QByteArray text = QByteArrayLiteral("selection reference");
-    require(snow_viewport_create_text(runtime.get(), viewport.get(), 0.0, 0.0, text.constData(),
-                                      static_cast<std::uint32_t>(text.size()), 260.0,
-                                      84.0) == SNOW_OK,
+    require(commitStandaloneTestText(runtime.get(), viewport.get(), 0.0, 0.0, text, 260.0, 84.0),
             "selection box consistency test should create a text element");
     ScopedChangedViewportList selectToolChange;
     require(snow_viewport_set_active_tool_ex(runtime.get(), viewport.get(), SNOW_ACTIVE_TOOL_SELECT,
@@ -1830,9 +1827,8 @@ void blankCanvasPressWithSelectedTextBeginsNewDraft() {
             "blank-canvas deselect test should set the surface size");
 
     const QByteArray text = QByteArrayLiteral("previous text");
-    require(snow_viewport_create_text(runtimeHandle, inspectionViewport.get(), 0.0, 0.0,
-                                      text.constData(), static_cast<std::uint32_t>(text.size()),
-                                      160.0, 50.0) == SNOW_OK,
+    require(commitStandaloneTestText(runtimeHandle, inspectionViewport.get(), 0.0, 0.0, text, 160.0,
+                                     50.0),
             "blank-canvas deselect test should create the previous text");
     SnowElementId textId{};
     std::uint8_t hit = 0;
@@ -2029,9 +2025,8 @@ void textToolInitialSelectionFrameRendersAndResizesThroughWidgetEvents(
             "widget selection interaction viewport should accept its surface size");
 
     const QByteArray text = QByteArrayLiteral("interactive selection");
-    require(snow_viewport_create_text(runtimeHandle, inspectionViewport.get(), 0.0, 0.0,
-                                      text.constData(), static_cast<std::uint32_t>(text.size()),
-                                      220.0, 64.0) == SNOW_OK,
+    require(commitStandaloneTestText(runtimeHandle, inspectionViewport.get(), 0.0, 0.0, text, 220.0,
+                                     64.0),
             "widget selection interaction test should create text");
     const std::optional<SnowTextElementInfo> target =
         snow_canvas_text_edit_target::resolveTextEditTarget(runtimeHandle, inspectionViewport.get(),
@@ -2276,7 +2271,7 @@ void imageExportFinishesTextInputAndOutlinePreview() {
 
 void textEditorDoesNotSynthesizeSelectionControlsWithoutEngineOverlay() {
     ScopedRuntimeHandle runtime;
-    require(snow_runtime_create(runtime.outParam()) == SNOW_OK,
+    require(snow_runtime_create_with_config(nullptr, runtime.outParam()) == SNOW_OK,
             "runtime creation should succeed for canonical text selection controls");
 
     SnowCanvasViewport viewport;
@@ -2287,9 +2282,7 @@ void textEditorDoesNotSynthesizeSelectionControlsWithoutEngineOverlay() {
             "canonical text selection viewport should accept its surface size");
 
     const QByteArray text = QByteArrayLiteral("selected");
-    require(snow_viewport_create_text(runtime.get(), viewport.get(), 0.0, 0.0, text.constData(),
-                                      static_cast<std::uint32_t>(text.size()), 40.0,
-                                      20.0) == SNOW_OK,
+    require(commitStandaloneTestText(runtime.get(), viewport.get(), 0.0, 0.0, text, 40.0, 20.0),
             "canonical text selection test should create a text element");
     ScopedChangedViewportList textToolChange;
     require(snow_viewport_set_active_tool_ex(runtime.get(), viewport.get(), SNOW_ACTIVE_TOOL_TEXT,
@@ -2960,9 +2953,8 @@ void textEditorConnectorAnchorsAtInkEdgeRegardlessOfFill() {
     // regions but must not move the connector off the ink edge.
     preview.stroke = SnowColorRgba8{0, 0, 0, 0xff};
     preview.stroke_width = 40.0;
-    const SnowTextPaintOutset paintOutset = snow_scene_text_paint_outset(&preview);
     const SnowTextPaintOutset fillOutset = snow_scene_text_fill_outset(&preview);
-    require(paintOutset.y > fillOutset.y,
+    require(textItemCanvasBounds(preview).bottom() > bottom + fillOutset.y,
             "dominant stroke should widen the dirty-region outset beyond the pill padding");
     SnowCanvasSceneItem strokedConnector;
     require(snow_canvas_text_editor_connector::connectorItemForPreview(serial, preview,
@@ -5911,9 +5903,7 @@ void automaticTextWrappingMeasurementsPreserveExcludedPoliciesAndCompleteText() 
     const QString completeText =
         QStringLiteral("Complete wrapping text remains measurable. ").repeated(40);
     const QByteArray utf8 = completeText.toUtf8();
-    require(snow_viewport_create_text(handle, viewport.get(), 0.0, 0.0, utf8.constData(),
-                                      static_cast<std::uint32_t>(utf8.size()), 190.0,
-                                      30.0) == SNOW_OK,
+    require(commitStandaloneTestText(handle, viewport.get(), 0.0, 0.0, utf8, 190.0, 30.0),
             "create wrapping text longer than the compact ABI buffer");
     SnowElementId id{};
     std::uint8_t hit = 0;

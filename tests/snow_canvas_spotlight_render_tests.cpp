@@ -976,7 +976,7 @@ void zeroAlphaAndNonintersectingExposureSkipGeometry() {
 
 void displayCachePatchesSpotlightIndependentlyFromStyle() {
     ScopedRuntimeHandle runtime;
-    require(snow_runtime_create(runtime.outParam()) == SNOW_OK,
+    require(snow_runtime_create_with_config(nullptr, runtime.outParam()) == SNOW_OK,
             "spotlight runtime creation must succeed");
     SnowCanvasViewport viewport;
     SnowEngineConfig config = snow_canvas_viewport::defaultEngineConfig();

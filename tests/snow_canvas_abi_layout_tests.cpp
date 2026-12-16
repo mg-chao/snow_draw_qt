@@ -8,10 +8,11 @@ static_assert(sizeof(SnowShapeStyle) == 120);
 static_assert(alignof(SnowShapeStyle) == 8);
 static_assert(offsetof(SnowShapeStyle, arrow_outline_color) == 108);
 static_assert(offsetof(SnowShapeStyle, arrow_outline_width) == 112);
-static_assert(sizeof(SnowArrowStyle) == 64);
-static_assert(alignof(SnowArrowStyle) == 8);
-static_assert(offsetof(SnowArrowStyle, arrow_outline_color) == 52);
-static_assert(offsetof(SnowArrowStyle, arrow_outline_width) == 56);
+static_assert(sizeof(SnowBracketStyle) == 24);
+static_assert(alignof(SnowBracketStyle) == 8);
+static_assert(offsetof(SnowBracketStyle, symbol_type) == 4);
+static_assert(offsetof(SnowBracketStyle, stroke_width) == 8);
+static_assert(offsetof(SnowBracketStyle, symbol_width) == 16);
 
 static_assert(sizeof(SnowSceneDisplayItem) == 440);
 static_assert(alignof(SnowSceneDisplayItem) == 8);

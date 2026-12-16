@@ -57,16 +57,17 @@ QByteArray pressureDocumentSession() {
     engine.begin(spiralPoint(0));
     append(engine, 1, 256);
     engine.finish();
-    std::size_t size = 0;
-    require(snow_runtime_serialize_document_session(engine.runtime.get(), nullptr, 0, &size) ==
-                    SNOW_OK &&
-                size > 0 && size <= static_cast<std::size_t>(std::numeric_limits<int>::max()),
-            "measure a pressure document session for lifecycle cleanup");
-    QByteArray payload(static_cast<int>(size), Qt::Uninitialized);
-    require(snow_runtime_serialize_document_session(engine.runtime.get(),
-                                                    reinterpret_cast<std::uint8_t*>(payload.data()),
-                                                    size, &size) == SNOW_OK,
+    SnowSerializedBytes snapshot = nullptr;
+    require(snow_runtime_serialize_document_session_bytes(engine.runtime.get(), &snapshot) ==
+                SNOW_OK,
             "serialize a pressure document session for lifecycle cleanup");
+    const std::uint8_t* data = nullptr;
+    std::size_t size = 0;
+    require(snow_serialized_bytes_data(snapshot, &data, &size) == SNOW_OK && size > 0 &&
+                size <= static_cast<std::size_t>(std::numeric_limits<int>::max()),
+            "read the pressure document session");
+    QByteArray payload(reinterpret_cast<const char*>(data), static_cast<int>(size));
+    snow_serialized_bytes_destroy(snapshot);
     return payload;
 }
 

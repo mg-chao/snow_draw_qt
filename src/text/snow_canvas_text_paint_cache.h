@@ -19,6 +19,7 @@ enum class PaintQuality { Exact, Transform, Edit };
 struct PaintStatistics {
     std::size_t shapedLayouts = 0;
     std::size_t layoutHits = 0;
+    std::size_t backgroundBuilds = 0;
     std::size_t items = 0;
     std::size_t layoutBytes = 0;
     std::size_t foregroundLines = 0;

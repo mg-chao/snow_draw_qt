@@ -136,9 +136,7 @@ QSizeF automaticTextLayoutSize(const QString& text, const QFont& font,
     return QSizeF(measuredWidth, qMax(1.0, static_cast<double>(documentSize.height())));
 }
 
-// Widest laid-out line of a wrapped document, in document (unwrapped ink)
-// units. The painted per-line pills span each line's natural text width, so
-// this is the width of their union regardless of the text alignment.
+// Widest natural line width of a wrapped document, in document units.
 double documentInkWidth(const QTextDocument& document) {
     double widest = 1.0;
     for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {

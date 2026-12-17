@@ -4733,80 +4733,41 @@ void eraserMoveBurstsUseTheLatestSamplePerFrame() {
                          Qt::NoButton);
 }
 
-// Keep this reference independent of the retained renderer.
+// Render from a fresh document without consulting either retained cache.
 void drawUncachedTextPhase(QPainter& painter, const SnowSceneDisplayItem& item,
                            const QFont& baseFont, const QRectF& localRect, double zoom, int phase) {
     const QString text = snow_canvas_text::textFromSceneItem(item);
     auto layout =
         snow_canvas_text_layout::createDocumentLayout(item, baseFont, zoom, text, phase == 0);
     auto& document = layout.textDocument();
-    std::optional<QTextCursor> cursor;
-    if (phase != 0) {
-        cursor.emplace(&document);
-        cursor->select(QTextCursor::Document);
-        QTextCharFormat format;
-        if (phase == 1) {
-            format.setForeground(QBrush(QColor(item.text_color.r, item.text_color.g,
-                                               item.text_color.b, item.text_color.a)));
-        } else {
-            QPen outline(QColor(item.stroke.r, item.stroke.g, item.stroke.b, item.stroke.a),
-                         item.stroke_width / layout.documentToCanvasScale, Qt::SolidLine,
-                         Qt::RoundCap, Qt::RoundJoin);
-            outline.setMiterLimit(2.0);
-            format.setTextOutline(outline);
-            format.setForeground(QBrush(Qt::transparent));
-        }
-        cursor->mergeCharFormat(format);
+    if (phase == 0) {
+        const auto shape =
+            snow_canvas_text_render::backgroundShape(item, layout.documentToCanvasScale);
+        const auto path = snow_canvas_text_render::buildBackgroundPath(document, shape);
+        snow_canvas_text_render::drawPreparedBackground(painter, item, localRect, layout, path);
+        return;
     }
+
+    QTextCursor cursor(&document);
+    cursor.select(QTextCursor::Document);
+    QTextCharFormat format;
+    if (phase == 1) {
+        format.setForeground(QBrush(
+            QColor(item.text_color.r, item.text_color.g, item.text_color.b, item.text_color.a)));
+    } else {
+        QPen outline(QColor(item.stroke.r, item.stroke.g, item.stroke.b, item.stroke.a),
+                     item.stroke_width / layout.documentToCanvasScale, Qt::SolidLine, Qt::RoundCap,
+                     Qt::RoundJoin);
+        outline.setMiterLimit(2.0);
+        format.setTextOutline(outline);
+        format.setForeground(QBrush(Qt::transparent));
+    }
+    cursor.mergeCharFormat(format);
     painter.save();
     painter.translate(localRect.left(), localRect.top() + layout.topOffset);
     painter.scale(layout.documentToViewScale(), layout.documentToViewScale());
-    if (phase == 0) {
-        const auto outset = snow_scene_text_fill_outset(&item);
-        const double scale = 1.0 / layout.documentToCanvasScale;
-        const double radius =
-            qMax(qMax(item.corner_radii.top_left, item.corner_radii.top_right),
-                 qMax(item.corner_radii.bottom_left, item.corner_radii.bottom_right)) *
-            scale;
-        painter.setPen(Qt::NoPen);
-        for (auto block = document.begin(); block.isValid(); block = block.next()) {
-            const auto* lines = block.layout();
-            if (lines == nullptr) {
-                continue;
-            }
-            const auto blockRect = document.documentLayout()->blockBoundingRect(block);
-            for (int index = 0; index < lines->lineCount(); ++index) {
-                const auto line = lines->lineAt(index);
-                if (!line.isValid()) {
-                    continue;
-                }
-                auto rect = line.naturalTextRect().translated(blockRect.topLeft());
-                rect.setWidth(qMax(1.0, rect.width()));
-                const double bottom = index + 1 == lines->lineCount()
-                                          ? blockRect.bottom()
-                                          : blockRect.top() + lines->lineAt(index + 1).y();
-                rect.setBottom(qMax(rect.top() + 1.0, bottom));
-                rect.adjust(-outset.x * scale, -outset.y * scale, outset.x * scale,
-                            outset.y * scale);
-                QPainterPath path;
-                const double clamped = qMin(radius, qMin(rect.width(), rect.height()) / 2.0);
-                if (clamped > 0.0) {
-                    path.addRoundedRect(rect, clamped, clamped);
-                } else {
-                    path.addRect(rect);
-                }
-                snow_canvas_fill_render::drawTextBackgroundFill(
-                    painter, path, item.fill, item.fill_style, item.font_size, scale);
-            }
-        }
-    } else {
-        QAbstractTextDocumentLayout::PaintContext context;
-        painter.save();
-        // Glyphs and outlines may extend past every document edge. Let Qt paint
-        // their complete footprint, independently of the production draw helper.
-        document.documentLayout()->draw(&painter, context);
-        painter.restore();
-    }
+    // Let Qt paint the complete glyph footprint independently of the retained renderer.
+    document.documentLayout()->draw(&painter, QAbstractTextDocumentLayout::PaintContext());
     painter.restore();
 }
 
@@ -4863,6 +4824,242 @@ SnowCanvasSceneItem textCacheSampleItem() {
     snow_canvas_text::copyTextToSceneItem(
         item, QStringLiteral("Alpha beta wraps across several lines.\nSecond paragraph."));
     return item;
+}
+
+void textBackgroundFollowsAlignedLinesAndRoundsTheSteps() {
+    using namespace snow_canvas_text_render;
+    auto item = textCacheSampleItem();
+    item.fill_style = SNOW_FILL_STYLE_SOLID;
+    const auto font = QApplication::font();
+    const auto text = QStringLiteral("WWWWWWWW\ni\n\nWWWWWWWW");
+    for (const auto alignment : {SNOW_TEXT_HORIZONTAL_ALIGN_LEFT, SNOW_TEXT_HORIZONTAL_ALIGN_CENTER,
+                                 SNOW_TEXT_HORIZONTAL_ALIGN_RIGHT}) {
+        item.text_horizontal_align = alignment;
+        const auto layout =
+            snow_canvas_text_layout::createDocumentLayout(item, font, 1, text, false);
+        const auto& document = layout.textDocument();
+        const auto shape = backgroundShape(item, layout.documentToCanvasScale);
+        const auto rowRect = [&](int number) {
+            const auto block = document.findBlockByNumber(number);
+            return block.layout()->lineAt(0).naturalTextRect().translated(
+                document.documentLayout()->blockBoundingRect(block).topLeft());
+        };
+        const auto wide = rowRect(0);
+        const auto narrow = rowRect(1);
+        const auto blank = rowRect(2);
+        const QPainterPath rounded = buildBackgroundPath(document, shape);
+        require(rounded.contains(wide.center()) && rounded.contains(narrow.center()) &&
+                    rounded.contains(blank.center()) && rounded.contains(rowRect(3).center()),
+                "the contour must cover aligned lines and connect through a blank line");
+        const double wideOnlyX =
+            alignment == SNOW_TEXT_HORIZONTAL_ALIGN_RIGHT ? wide.left() + 1.0 : wide.right() - 1.0;
+        require(!rounded.contains({wideOnlyX, narrow.center().y()}) &&
+                    !rounded.contains({wideOnlyX, blank.center().y()}),
+                "short and blank lines retain their narrow background widths");
+        if (alignment == SNOW_TEXT_HORIZONTAL_ALIGN_RIGHT) {
+            requireNear(rounded.boundingRect().right(), wide.right() + shape.horizontalPadding,
+                        "a blank line must not protrude past the aligned edge");
+        }
+
+        if (alignment == SNOW_TEXT_HORIZONTAL_ALIGN_LEFT) {
+            auto squareShape = shape;
+            squareShape.radius = 0.0;
+            const QPainterPath square = buildBackgroundPath(document, squareShape);
+            const double joinY = narrow.top() + shape.verticalPadding;
+            const QPointF outer(wide.right() + shape.horizontalPadding - 0.5, joinY - 0.5);
+            const QPointF inner(narrow.right() + shape.horizontalPadding + 0.5, joinY + 0.5);
+            require(square.contains(outer) && !rounded.contains(outer),
+                    "the outside of a width step follows the radius control");
+            require(!square.contains(inner) && rounded.contains(inner),
+                    "the inside of a width step is rounded too");
+            auto largeShape = shape;
+            largeShape.radius = 1000.0;
+            const auto large = buildBackgroundPath(document, largeShape);
+            require(large.boundingRect() == square.boundingRect() && large.contains(blank.center()),
+                    "large radii stay within the padded bounds and preserve narrow connections");
+        }
+    }
+
+    item.text_horizontal_align = SNOW_TEXT_HORIZONTAL_ALIGN_LEFT;
+    const auto mixed = snow_canvas_text_layout::createDocumentLayout(
+        item, font, 1, QStringLiteral("ii\nשלום"), false);
+    const auto mixedShape = backgroundShape(item, mixed.documentToCanvasScale);
+    const auto mixedPath = buildBackgroundPath(mixed.textDocument(), mixedShape);
+    const auto* mixedLayout = mixed.textDocument().documentLayout();
+    const double mixedJoin = mixedLayout->blockBoundingRect(mixed.textDocument().lastBlock()).top();
+    const double middle = mixed.textDocument().textWidth() / 2.0;
+    require(mixedPath.contains({middle, mixedJoin}) &&
+                !mixedPath.contains({middle, mixedJoin / 2.0}),
+            "paragraphs aligned to opposite sides are joined only around the line boundary");
+
+    item.width = 120.0;
+    const auto wrapped = snow_canvas_text_layout::createDocumentLayout(
+        item, font, 1, QStringLiteral("Several words wrap at this width"), false);
+    const auto wrappedPath = buildBackgroundPath(
+        wrapped.textDocument(), backgroundShape(item, wrapped.documentToCanvasScale));
+    const auto* lines = wrapped.textDocument().begin().layout();
+    require(lines->lineCount() > 1, "test fixture must soft wrap");
+    for (int index = 1; index < lines->lineCount(); ++index) {
+        const auto line = lines->lineAt(index);
+        require(wrappedPath.contains({line.naturalTextRect().left() + 1.0, line.y()}),
+                "soft wraps join at every visual line boundary");
+    }
+}
+
+void textBackgroundPaintsOneFillAcrossLineJoins() {
+    using namespace snow_canvas_text_render;
+    auto item = textCacheSampleItem();
+    item.fill_style = SNOW_FILL_STYLE_SOLID;
+    const auto font = QApplication::font();
+    const QRectF local(20, 20, item.width, item.height);
+    const auto render = [&](const QString& text, const QPainterPath* reference = nullptr) {
+        QImage image(320, 240, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setOpacity(item.opacity);
+        if (reference) {
+            const auto layout =
+                snow_canvas_text_layout::createDocumentLayout(item, font, 1, text, false);
+            drawPreparedBackground(painter, item, local, layout, *reference);
+        } else {
+            snow_canvas_text::copyTextToSceneItem(item, text);
+            drawBackground(painter, item, font, local, 1);
+        }
+        painter.end();
+        return image;
+    };
+
+    const auto line = QStringLiteral("MMMMMMMM");
+    for (const auto& text : {line, line + QLatin1Char('\n') + line + QLatin1Char('\n') + line}) {
+        const auto layout =
+            snow_canvas_text_layout::createDocumentLayout(item, font, 1, text, false);
+        const auto& document = layout.textDocument();
+        const auto block = document.begin();
+        const auto* documentLayout = document.documentLayout();
+        const auto first = block.layout()->lineAt(0).naturalTextRect().translated(
+            documentLayout->blockBoundingRect(block).topLeft());
+        const double bottom = documentLayout->blockBoundingRect(document.lastBlock()).bottom();
+        const auto outset = snow_scene_text_fill_outset(&item);
+        const double scale = layout.documentToCanvasScale;
+        QRectF expectedRect(first.topLeft(), QPointF(first.right(), bottom));
+        expectedRect.adjust(-outset.x / scale, -outset.y / scale, outset.x / scale,
+                            outset.y / scale);
+        QPainterPath expected;
+        expected.addRoundedRect(expectedRect, item.corner_radii.top_left / scale,
+                                item.corner_radii.top_left / scale);
+        for (const auto style :
+             {SNOW_FILL_STYLE_SOLID, SNOW_FILL_STYLE_LINE, SNOW_FILL_STYLE_CROSS_LINE}) {
+            item.fill_style = style;
+            const auto actual = render(text);
+            require(actual == render(text, &expected) && alphaPixelBounds(actual).isValid(),
+                    "equal-width lines paint exactly one rounded solid or hatch fill");
+        }
+    }
+}
+
+void mixedDirectionTextBackgroundSurvivesPartialRepaint() {
+    auto item = textCacheSampleItem();
+    item.fill_style = SNOW_FILL_STYLE_SOLID;
+    item.text_horizontal_align = SNOW_TEXT_HORIZONTAL_ALIGN_LEFT;
+    item.text_vertical_align = SNOW_TEXT_VERTICAL_ALIGN_TOP;
+    item.text_color.a = 0;
+    item.stroke.a = 0;
+    const auto font = QApplication::font();
+    const auto text = QStringLiteral("ii\nשלום");
+    snow_canvas_text::updatePreviewFromEditorText(item, text, false, font);
+
+    const QSize imageSize(320, 180);
+    SceneDisplayInfo info{};
+    info.surface_width = imageSize.width();
+    info.surface_height = imageSize.height();
+    info.camera_center_x = item.center_x = imageSize.width() / 2.0;
+    info.camera_center_y = item.center_y = imageSize.height() / 2.0;
+    const auto layout = snow_canvas_text_layout::createDocumentLayout(item, font, 1.0, text, false);
+    const auto& document = layout.textDocument();
+    const double boundary =
+        document.documentLayout()->blockBoundingRect(document.lastBlock()).top();
+    const int joinY =
+        qRound(item.center_y - item.height / 2.0 + boundary * layout.documentToCanvasScale);
+    const QRect exposed(imageSize.width() / 2 - 4, joinY - 1, 8, 3);
+    const auto render = [&](const QRect& clip) {
+        QImage image(imageSize, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setFont(font);
+        painter.setClipRect(clip);
+        snow_canvas_renderer::renderSceneItems(
+            snow_canvas_renderer::SceneRenderRequest{&painter, &info, &item, 1, QRegion(clip)});
+        painter.end();
+        return image;
+    };
+
+    const auto full = render(QRect(QPoint(), imageSize));
+    const auto expected = full.copy(exposed);
+    require(alphaPixelBounds(expected).isValid(), "the repaint must cover the join between rows");
+    require(render(exposed).copy(exposed) == expected,
+            "an exposed region inside the join must repaint the mixed-direction background");
+    const auto bounds = snow_scene_text_paint_bounds(&item);
+    const QRectF paintBounds(QPointF(bounds.min_x, bounds.min_y),
+                             QPointF(bounds.max_x, bounds.max_y));
+    require(paintBounds.toAlignedRect().contains(alphaPixelBounds(full)),
+            "published paint bounds must cover all background pixels for invalidation");
+}
+
+void textBackgroundCacheTracksGeometrySeparatelyFromPaint() {
+    using namespace snow_canvas_text_render;
+    auto item = textCacheSampleItem();
+    item.text_color.a = 0;
+    item.stroke.a = 0;
+    item.fill_style = SNOW_FILL_STYLE_SOLID;
+    const auto font = QApplication::font();
+    PaintCache cache;
+    const auto render = [&](PaintCache* retained, double zoom, qreal dpr, double rotation) {
+        QImage image(QSize(qRound(420 * dpr), qRound(360 * dpr)),
+                     QImage::Format_ARGB32_Premultiplied);
+        image.setDevicePixelRatio(dpr);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setClipRect(QRectF(101, 30, 216, 277));
+        painter.translate(210, 180);
+        painter.rotate(rotation);
+        if (item.text_mirrored) {
+            painter.scale(-1, 1);
+        }
+        painter.setOpacity(item.opacity);
+        const QRectF local(-item.width * zoom / 2, -item.height * zoom / 2, item.width * zoom,
+                           item.height * zoom);
+        if (retained) {
+            retained->beginFrame(PaintQuality::Exact);
+            retained->paint(painter, item, font, local, zoom);
+        } else {
+            drawUncachedTextPhase(painter, item, font, local, zoom, 0);
+        }
+        painter.end();
+        return image;
+    };
+    const auto verify = [&](std::size_t builds, double zoom = 1.0, double dpr = 1.0,
+                            double rotation = 0.0) {
+        const auto actual = render(&cache, zoom, dpr, rotation);
+        require(actual == render(nullptr, zoom, dpr, rotation) &&
+                    alphaPixelBounds(actual).isValid(),
+                "the retained and native backgrounds must match under the same transform and clip");
+        require(cache.statistics().backgroundBuilds == builds,
+                "the viewport must rebuild background paths only when geometry changes");
+    };
+    verify(1);
+    item.text_mirrored = 1;
+    item.text_vertical_align = SNOW_TEXT_VERTICAL_ALIGN_BOTTOM;
+    item.fill.r = 100;
+    item.fill_style = SNOW_FILL_STYLE_CROSS_LINE;
+    verify(1, 1.25, 1.5, 17.0);
+    item.corner_radii = SnowCornerRadii{2, 2, 2, 2};
+    verify(2, 1.25, 1.5, 17.0);
+    item.width = 148.0;
+    verify(3);
+    snow_canvas_text::copyTextToSceneItem(item, QStringLiteral("A changed line\n\nShort line"));
+    verify(4);
 }
 
 void preparedTextLayoutsMatchUncachedPixelsAndTrackPaintInputs() {
@@ -6025,6 +6222,10 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (app.arguments().contains(QStringLiteral("--text-render-cache-only"))) {
+        textBackgroundFollowsAlignedLinesAndRoundsTheSteps();
+        textBackgroundPaintsOneFillAcrossLineJoins();
+        mixedDirectionTextBackgroundSurvivesPartialRepaint();
+        textBackgroundCacheTracksGeometrySeparatelyFromPaint();
         preparedTextLayoutsMatchUncachedPixelsAndTrackPaintInputs();
         preparedTextLayoutsAreBoundedAndReleasedWithRenderingState();
         preparedTextLayoutsStayOnTheirThreadAndFollowFontDatabaseChanges();
@@ -6037,6 +6238,10 @@ int main(int argc, char** argv) {
         resizedAlignedTextKeepsCaretClickAndSelectionGeometryConsistent();
         return 0;
     }
+    textBackgroundFollowsAlignedLinesAndRoundsTheSteps();
+    textBackgroundPaintsOneFillAcrossLineJoins();
+    mixedDirectionTextBackgroundSurvivesPartialRepaint();
+    textBackgroundCacheTracksGeometrySeparatelyFromPaint();
     preparedTextLayoutsMatchUncachedPixelsAndTrackPaintInputs();
     runAutomaticTextWrappingTests();
     preparedTextLayoutsAreBoundedAndReleasedWithRenderingState();

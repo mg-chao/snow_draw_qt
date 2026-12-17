@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <limits>
 #include <list>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -54,8 +55,14 @@ struct Item {
     SnowTextHorizontalAlign align{};
     RetainedDocument document;
     std::vector<Row> rows;
+    std::optional<BackgroundShape> backgroundShape;
+    QPainterPath background;
     std::size_t estimatedLayoutBytes = 0;
     std::uint32_t sceneIndex = std::numeric_limits<std::uint32_t>::max();
+
+    std::size_t layoutBytes() const {
+        return estimatedLayoutBytes + backgroundPathBytes(background);
+    }
 };
 
 bool sameRuns(const QList<QGlyphRun>& a, const QList<QGlyphRun>& b, bool scaling) {
@@ -173,7 +180,7 @@ struct PaintCache::Storage {
     quint64 nextResourceId = 0;
 
     void erase(std::list<Item>::iterator it) {
-        layouts -= it->estimatedLayoutBytes;
+        layouts -= it->layoutBytes();
         for (const auto& row : it->rows)
             pixels.remove(row.resourceId);
         byId.erase(it->id);
@@ -257,7 +264,7 @@ void PaintCache::paint(QPainter& painter, const SnowSceneDisplayItem& item, cons
     } else
         s.items.splice(s.items.begin(), s.items, found->second);
     auto& entry = s.items.front();
-    s.layouts -= entry.estimatedLayoutBytes;
+    s.layouts -= entry.layoutBytes();
     auto* draft = s.editor ? s.editor->documentForSceneItem(item) : nullptr;
     const QByteArrayView bytes(item.text_utf8, item.text_utf8_len);
     const bool changedText = entry.utf8 != bytes;
@@ -272,6 +279,8 @@ void PaintCache::paint(QPainter& painter, const SnowSceneDisplayItem& item, cons
     auto layout =
         createDocumentLayout(item, font, zoom, entry.text, true, draft ? draft : &entry.document);
     if (changed) {
+        entry.backgroundShape.reset();
+        entry.background = {};
         QFont comparable = entry.font;
         comparable.setPixelSize(resolution.font.pixelSize());
         const bool scaling = entry.font.pixelSize() != resolution.font.pixelSize();
@@ -286,8 +295,15 @@ void PaintCache::paint(QPainter& painter, const SnowSceneDisplayItem& item, cons
     } else {
         ++s.stats.layoutHits;
     }
-    if (snow_canvas_fill_render::hasVisibleFill(item.fill, item.fill_style))
-        drawPreparedBackground(painter, item, localRect, layout);
+    if (snow_canvas_fill_render::hasVisibleFill(item.fill, item.fill_style)) {
+        const auto shape = backgroundShape(item, layout.documentToCanvasScale);
+        if (!(entry.backgroundShape == shape)) {
+            entry.background = buildBackgroundPath(layout.textDocument(), shape);
+            entry.backgroundShape = shape;
+            ++s.stats.backgroundBuilds;
+        }
+        drawPreparedBackground(painter, item, localRect, layout, entry.background);
+    }
     painter.save();
     painter.translate(localRect.left(), localRect.top() + layout.topOffset);
     painter.scale(layout.documentToViewScale(), layout.documentToViewScale());
@@ -368,7 +384,7 @@ void PaintCache::paint(QPainter& painter, const SnowSceneDisplayItem& item, cons
         s.refine |=
             QRectF(QPointF(bounds.min_x, bounds.min_y), QPointF(bounds.max_x, bounds.max_y));
     }
-    s.layouts += entry.estimatedLayoutBytes;
+    s.layouts += entry.layoutBytes();
     while (!s.items.empty() &&
            (s.items.size() > kRenderCacheEntryLimit || s.layouts > kRenderCacheByteLimit))
         s.erase(std::prev(s.items.end()));

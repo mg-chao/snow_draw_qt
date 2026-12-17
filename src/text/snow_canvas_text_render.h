@@ -2,6 +2,7 @@
 
 #include <QFont>
 #include <QColor>
+#include <QPainterPath>
 #include <QRectF>
 #include <cstdint>
 
@@ -49,9 +50,25 @@ void drawBackground(QPainter& painter, const SnowSceneDisplayItem& item, const Q
                     const QRectF& localRect, double zoom);
 void drawStroke(QPainter& painter, const SnowSceneDisplayItem& item, const QFont& baseFont,
                 const QRectF& localRect, double zoom);
+
+struct BackgroundShape {
+    double horizontalPadding = 0.0;
+    double verticalPadding = 0.0;
+    double radius = 0.0;
+
+    bool operator==(const BackgroundShape& other) const {
+        return horizontalPadding == other.horizontalPadding &&
+               verticalPadding == other.verticalPadding && radius == other.radius;
+    }
+};
+
+BackgroundShape backgroundShape(const SnowSceneDisplayItem& item, double documentToCanvasScale);
+QPainterPath buildBackgroundPath(const QTextDocument& document, const BackgroundShape& shape);
+std::size_t backgroundPathBytes(const QPainterPath& path);
 void drawPreparedBackground(QPainter& painter, const SnowSceneDisplayItem& item,
                             const QRectF& localRect,
-                            const snow_canvas_text_layout::DocumentLayout& layout);
+                            const snow_canvas_text_layout::DocumentLayout& layout,
+                            const QPainterPath& path);
 void setDocumentOutline(QTextDocument& document, const QColor& color, double width);
 void drawHoverUnderlines(QPainter& painter, const SnowSceneDisplayItem& item, const QFont& baseFont,
                          const QRectF& localRect, double zoom, const QColor& color,

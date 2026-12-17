@@ -166,9 +166,7 @@ QRectF overlayRectBounds(const ViewProjection& projection, const SnowOverlayDisp
 }
 
 QRectF textItemBounds(const ViewProjection& projection, const SnowSceneDisplayItem& item) {
-    // The engine owns the paint contract: the bounds are the aligned content
-    // box plus fill padding and stroke halo, so dirty regions cannot drift
-    // from what the frame paints or what serial connectors anchor to.
+    // Use the engine's paint bounds for paragraph alignment, fill padding, and stroke halo.
     const SnowTextPaintBounds bounds = snow_scene_text_paint_bounds(&item);
     if (bounds.max_x <= bounds.min_x || bounds.max_y <= bounds.min_y) {
         return QRectF();

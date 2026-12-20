@@ -905,7 +905,7 @@ void documentResetReleasesRetainedDisplayStorage() {
                 "annotation must populate retained scene, render-plan and spatial storage");
         const QImage annotated = renderCanvas(canvas);
         const auto annotatedBytes = cache.retainedStorageBytes();
-        runtime.clearRenderState();
+        runtime.clearRenderState(SnowCanvasRenderCacheScope::RuntimeAndThread);
         cache.clearRenderState();
         require(
             cache.retainedStorageBytes() == annotatedBytes && renderCanvas(canvas) == annotated &&
@@ -964,9 +964,19 @@ void renderStateCleanupPreservesDocument() {
     require(runtime.canUndo(), "the drawing must have undo history before cache cleanup");
     const QImage patterns = populateDrawingCaches();
     const int clearedBefore = renderer.clearCalls;
-    runtime.clearRenderState();
+    const auto checkpoint = runtime.documentCheckpoint();
+    const auto fingerprint = runtime.documentFingerprint();
+    require(!checkpoint.isEmpty() && checkpoint.isDetached() && !fingerprint.isEmpty(),
+            "save comparisons must not retain the serialized document");
+    runtime.clearRenderState(SnowCanvasRenderCacheScope::Runtime);
+    require(renderer.clearCalls == clearedBefore + 1 &&
+                snow_canvas_renderer::watermarkPatternCacheEntryCountForCurrentThread() > 0,
+            "releasing one runtime clears its renderer and keeps shared drawing patterns");
+    require(runtime.documentFingerprint() == fingerprint && renderCanvas(canvas) == before,
+            "releasing a runtime preserves its saved identity and rendered pixels");
+    runtime.clearRenderState(SnowCanvasRenderCacheScope::RuntimeAndThread);
     requireDrawingCachesReleased();
-    require(renderer.clearCalls == clearedBefore + 1,
+    require(renderer.clearCalls == clearedBefore + 2,
             "runtime cleanup must release borrowed custom renderer caches");
     require(runtime.serializeDocumentSession() == document &&
                 runtime.serializeDocumentHistory() == history && canvas.viewportId() == viewport &&
@@ -975,8 +985,10 @@ void renderStateCleanupPreservesDocument() {
     require(renderCanvas(canvas) == before && populateDrawingCaches() == patterns,
             "rebuilding released drawing caches must preserve all rendered pixels");
     require(runtime.undo() && runtime.canRedo(), "undo must remain available after cache cleanup");
-    require(renderCanvas(canvas) != before, "undo must still remove the committed shape");
-    require(runtime.redo() && renderCanvas(canvas) == before,
+    require(renderCanvas(canvas) != before && runtime.documentFingerprint() != fingerprint,
+            "undo must still remove the committed shape");
+    require(runtime.redo() && renderCanvas(canvas) == before &&
+                runtime.documentFingerprint() == fingerprint,
             "redo must restore the exact drawing after cache cleanup");
     canvas.setCustomRenderer(nullptr);
 }

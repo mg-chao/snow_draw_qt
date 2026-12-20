@@ -1,5 +1,6 @@
 #include "snow_canvas_runtime_session.h"
 #include "snow_canvas_runtime_cleanup.h"
+#include "snow_draw_qt/snow_canvas_runtime.h"
 
 #include "snow_canvas_changed_viewports.h"
 #include "snow_canvas_ffi_handles.h"
@@ -13,6 +14,7 @@
 
 #include <cmath>
 
+#include <QCryptographicHash>
 #include <QGuiApplication>
 
 #include <condition_variable>
@@ -343,21 +345,25 @@ QByteArray RuntimeSession::serializeDocumentSnapshot() const {
 }
 
 QByteArray RuntimeSession::documentCheckpoint() const {
+    return serializedRuntimeBytes(m_runtime.get(), &snow_runtime_document_checkpoint_bytes);
+}
+
+QByteArray RuntimeSession::documentFingerprint(quint64 hostState) const {
     if (m_runtime.get() == nullptr)
         return {};
     const auto revision = snow_runtime_document_revision(m_runtime.get());
-    if (m_checkpointRevision == revision)
-        return m_checkpoint;
-    auto bytes = serializedRuntimeBytes(m_runtime.get(), &snow_runtime_document_checkpoint_bytes);
-    // Bound retained canonical bytes without limiting checkpoints for large documents.
-    constexpr qsizetype maximumRetainedBytes = 16 * 1024 * 1024;
-    m_checkpointRevision.reset();
-    m_checkpoint = {};
-    if (!bytes.isEmpty() && bytes.size() <= maximumRetainedBytes) {
-        m_checkpoint = bytes;
-        m_checkpointRevision = revision;
-    }
-    return bytes;
+    if (m_fingerprint && m_fingerprint->revision == revision &&
+        m_fingerprint->hostState == hostState)
+        return m_fingerprint->digest;
+
+    const auto bytes = documentCheckpoint();
+    if (bytes.isEmpty())
+        return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(bytes);
+    hash.addData(QByteArray::number(hostState));
+    m_fingerprint = DocumentFingerprint{revision, hostState, hash.result()};
+    return m_fingerprint->digest;
 }
 
 QByteArray RuntimeSession::serializeSelectedDrawTemplate() const {
@@ -404,8 +410,7 @@ bool RuntimeSession::restoreDocumentHistoryPreservingEditorStyles(const QByteArr
             changedViewports.outParam()) != SNOW_OK) {
         return false;
     }
-    m_checkpointRevision.reset();
-    m_checkpoint = {};
+    m_fingerprint.reset();
     m_smartErase.reset();
     syncChangedViewports(changedViewports.get());
     return true;
@@ -426,8 +431,7 @@ bool RuntimeSession::clearDocumentPreservingViewports() {
         return false;
     }
 
-    m_checkpointRevision.reset();
-    m_checkpoint = {};
+    m_fingerprint.reset();
     m_smartErase.reset();
     if (lifetime.expired()) {
         return false;
@@ -448,10 +452,11 @@ bool RuntimeSession::prepareForImageExport() {
            engine == m_runtime;
 }
 
-void RuntimeSession::clearRenderState() {
+void RuntimeSession::clearRenderState(SnowCanvasRenderCacheScope scope) {
     m_smartErase.clearCache();
     m_clients.clearRenderState();
-    clearDrawingCachesForCurrentThread();
+    if (scope == SnowCanvasRenderCacheScope::RuntimeAndThread)
+        clearDrawingCachesForCurrentThread();
 }
 
 bool RuntimeSession::setTextAndArrowCreationStyles(const SnowCanvasStyleDefaults& defaults) {
@@ -644,8 +649,7 @@ bool RuntimeSession::replaceRuntime(ScopedRuntimeHandle replacement,
     }
     m_runtime = leaseRuntime(std::move(replacement));
     // Imported runtimes can reuse a revision number with entirely different content.
-    m_checkpointRevision.reset();
-    m_checkpoint = {};
+    m_fingerprint.reset();
     const auto replacementLease = m_runtime;
     m_clients.attachAfterRuntimeReplacement(detachedClients, runtime, isCurrent);
     if (!isCurrent()) {
@@ -661,8 +665,7 @@ bool RuntimeSession::replaceRuntime(ScopedRuntimeHandle replacement,
 void RuntimeSession::destroyRuntimeAsync() {
     // Active presentation scopes keep the retired engine alive until they unwind.
     m_runtime.reset();
-    m_checkpointRevision.reset();
-    m_checkpoint = {};
+    m_fingerprint.reset();
     clearDrawingCachesForCurrentThread();
 }
 

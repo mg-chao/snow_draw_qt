@@ -31,13 +31,14 @@ struct SnowCanvasRuntime::Impl {
     QByteArray serializeDocumentSession() const;
     QByteArray serializeDocumentSnapshot() const;
     QByteArray documentCheckpoint() const;
+    QByteArray documentFingerprint() const;
     QByteArray serializeSelectedDrawTemplate() const;
     bool restoreDocumentSession(const QByteArray& payload);
     QByteArray serializeDocumentHistory() const;
     bool restoreDocumentHistory(const QByteArray& payload);
     bool restoreDocumentHistoryPreservingEditorStyles(const QByteArray& payload);
     bool clearDocumentPreservingViewports();
-    void clearRenderState();
+    void clearRenderState(SnowCanvasRenderCacheScope scope);
     bool setAutomaticallySelectNewlyCreatedElements(bool enabled);
     bool setAutomaticSelectionExcludedTools(const QSet<SnowCanvasTool>& tools);
     bool setQuickSelectionDisabledTools(const QSet<SnowCanvasTool>& tools);
@@ -140,6 +141,12 @@ QByteArray SnowCanvasRuntime::Impl::serializeDocumentSnapshot() const {
 
 QByteArray SnowCanvasRuntime::Impl::documentCheckpoint() const {
     return hasThreadAccess("documentCheckpoint") ? session.documentCheckpoint() : QByteArray{};
+}
+
+QByteArray SnowCanvasRuntime::Impl::documentFingerprint() const {
+    return hasThreadAccess("documentFingerprint")
+               ? session.documentFingerprint(owner.hostHistoryState())
+               : QByteArray{};
 }
 
 QByteArray SnowCanvasRuntime::Impl::serializeSelectedDrawTemplate() const {
@@ -329,6 +336,10 @@ QByteArray SnowCanvasRuntime::serializeDocumentSnapshot() const {
 
 QByteArray SnowCanvasRuntime::documentCheckpoint() const {
     return m_impl->documentCheckpoint();
+}
+
+QByteArray SnowCanvasRuntime::documentFingerprint() const {
+    return m_impl->documentFingerprint();
 }
 
 QByteArray SnowCanvasRuntime::serializeSelectedDrawTemplate() const {
@@ -528,9 +539,9 @@ void SnowCanvasRuntime::destroyAsync() {
     m_impl->destroyAsync();
 }
 
-void SnowCanvasRuntime::Impl::clearRenderState() {
+void SnowCanvasRuntime::Impl::clearRenderState(SnowCanvasRenderCacheScope scope) {
     if (hasThreadAccess("clearRenderState")) {
-        session.clearRenderState();
+        session.clearRenderState(scope);
     }
 }
 
@@ -538,8 +549,8 @@ bool SnowCanvasRuntime::prepareForImageExport() {
     return m_impl->prepareForImageExport();
 }
 
-void SnowCanvasRuntime::clearRenderState() {
-    m_impl->clearRenderState();
+void SnowCanvasRuntime::clearRenderState(SnowCanvasRenderCacheScope scope) {
+    m_impl->clearRenderState(scope);
 }
 
 QImage SnowCanvasRuntime::renderImageSourcesToImage(const QRectF& canvasRect,

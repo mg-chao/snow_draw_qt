@@ -111,7 +111,7 @@ void exportRuntimeCleanupReleasesPressureMasksOnPersistentWorker() {
             const auto expected = exportPressureDocument(*runtime);
             switch (cleanup) {
             case Cleanup::ClearRenderState:
-                runtime->clearRenderState();
+                runtime->clearRenderState(SnowCanvasRenderCacheScope::RuntimeAndThread);
                 break;
             case Cleanup::ClearDocument:
                 require(runtime->clearDocumentPreservingViewports(),

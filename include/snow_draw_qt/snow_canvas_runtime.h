@@ -20,6 +20,7 @@ struct Access;
 }
 
 enum class SnowCanvasStripResult { Applied, IntersectsFilter, Failed };
+enum class SnowCanvasRenderCacheScope { Runtime, RuntimeAndThread };
 
 struct SnowCanvasImageStripEdit {
     enum class Axis { Rows, Columns };
@@ -59,6 +60,9 @@ class SnowCanvasRuntime {
     // Canonical current-document JSON bytes, not a hash or a restorable session.
     // Excludes history, editor defaults, revisions and unused trailing element slots.
     QByteArray documentCheckpoint() const;
+    // Content identity for save and export comparisons, including the host's image edits.
+    // Only the digest is retained for repeated comparisons at the same revision.
+    QByteArray documentFingerprint() const;
     QByteArray serializeSelectedDrawTemplate() const;
     QJsonArray selectedElementIds() const;
     bool restoreDocumentSession(const QByteArray& payload);
@@ -66,8 +70,8 @@ class SnowCanvasRuntime {
     bool restoreDocumentHistory(const QByteArray& payload);
     bool restoreDocumentHistoryPreservingEditorStyles(const QByteArray& payload);
     bool clearDocumentPreservingViewports();
-    // Releases derived drawing caches without changing the document, history, or viewports.
-    void clearRenderState();
+    // Runtime clears this document's views. RuntimeAndThread also evicts shared drawing caches.
+    void clearRenderState(SnowCanvasRenderCacheScope scope);
     bool setAutomaticallySelectNewlyCreatedElements(bool enabled);
     bool setAutomaticSelectionExcludedTools(const QSet<SnowCanvasTool>& tools);
     bool setQuickSelectionDisabledTools(const QSet<SnowCanvasTool>& tools);

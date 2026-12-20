@@ -11,6 +11,7 @@
 #include <vector>
 
 class SnowCanvasRuntime;
+enum class SnowCanvasRenderCacheScope;
 
 namespace snow_canvas_runtime {
 
@@ -32,13 +33,14 @@ class RuntimeSession final {
     QByteArray serializeDocumentSession() const;
     QByteArray serializeDocumentSnapshot() const;
     QByteArray documentCheckpoint() const;
+    QByteArray documentFingerprint(quint64 hostState) const;
     QByteArray serializeSelectedDrawTemplate() const;
     bool restoreDocumentSession(const QByteArray& payload);
     QByteArray serializeDocumentHistory() const;
     bool restoreDocumentHistory(const QByteArray& payload);
     bool restoreDocumentHistoryPreservingEditorStyles(const QByteArray& payload);
     bool clearDocumentPreservingViewports();
-    void clearRenderState();
+    void clearRenderState(SnowCanvasRenderCacheScope scope);
     bool prepareForImageExport();
     bool setAutomaticallySelectNewlyCreatedElements(bool enabled);
     bool setAutomaticSelectionExcludedTools(const QSet<SnowCanvasTool>& tools);
@@ -70,8 +72,12 @@ class RuntimeSession final {
     std::optional<SnowTextAndArrowCreationStyles> m_creationPreferences;
     RuntimeLease m_runtime;
     std::uint64_t m_replacementGeneration = 0;
-    mutable std::optional<std::uint64_t> m_checkpointRevision;
-    mutable QByteArray m_checkpoint;
+    struct DocumentFingerprint {
+        std::uint64_t revision;
+        quint64 hostState;
+        QByteArray digest;
+    };
+    mutable std::optional<DocumentFingerprint> m_fingerprint;
     ClientRegistry m_clients;
     snow_canvas_smart_erase::Coordinator m_smartErase;
     std::shared_ptr<const int> m_lifetime = std::make_shared<const int>(0);

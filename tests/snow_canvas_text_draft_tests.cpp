@@ -5256,7 +5256,7 @@ void preparedTextLayoutsAreBoundedAndReleasedWithRenderingState() {
             "oversized text must render without entering the retained cache");
     painter.end();
     SnowCanvasRuntime runtime;
-    runtime.clearRenderState();
+    runtime.clearRenderState(SnowCanvasRenderCacheScope::RuntimeAndThread);
     diagnostics = renderCacheDiagnosticsForCurrentThread();
     require(diagnostics.entries == 0 && diagnostics.retainedCharacters == 0 &&
                 diagnostics.estimatedBytes == 0,

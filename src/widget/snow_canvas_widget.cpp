@@ -92,6 +92,7 @@ std::optional<SnowCursorStyle> baselineCursorForCanvasTool(SnowCanvasTool tool) 
     case SnowCanvasTool::RectangleHighlight:
     case SnowCanvasTool::RectangleFilter:
     case SnowCanvasTool::RectangleEraser:
+    case SnowCanvasTool::SmartEraser:
     case SnowCanvasTool::Spotlight:
         return SNOW_CURSOR_STYLE_CROSSHAIR;
     case SnowCanvasTool::SerialNumber:

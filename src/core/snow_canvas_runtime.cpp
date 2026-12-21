@@ -824,10 +824,12 @@ bool SnowCanvasRuntimeEditor::deleteAllElements() {
     });
 }
 bool SnowCanvasRuntimeEditor::erasePath(const QList<QPointF>& points, SnowCanvasTool eraserTool) {
+    const bool rectangle =
+        eraserTool == SnowCanvasTool::RectangleEraser || eraserTool == SnowCanvasTool::SmartEraser;
     if (!isValid() || points.isEmpty() || points.size() > 8192 ||
-        (eraserTool != SnowCanvasTool::Eraser && eraserTool != SnowCanvasTool::RectangleEraser &&
+        (!rectangle && eraserTool != SnowCanvasTool::Eraser &&
          eraserTool != SnowCanvasTool::BrushEraser) ||
-        (eraserTool == SnowCanvasTool::RectangleEraser && points.size() != 2))
+        (rectangle && points.size() != 2))
         return false;
     for (const auto& point : points)
         if (!std::isfinite(point.x()) || !std::isfinite(point.y()))

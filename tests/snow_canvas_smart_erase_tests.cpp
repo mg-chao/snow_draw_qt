@@ -605,7 +605,7 @@ void transparentExportNeedsNoReconstruction() {
     }
 }
 
-void widgetAndWorkerExport() {
+std::array<QImage, 2> widgetAndWorkerExport(SnowCanvasTool tool) {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
     canvas.resize(128, 128);
@@ -619,11 +619,13 @@ void widgetAndWorkerExport() {
         painter.fillRect(QRect(54, 54, 20, 20), Qt::black);
     }
     canvas.setBaseImageSources({{base, QRectF(0, 0, 128, 128), {}}});
-    require(canvas.setCanvasTool(SnowCanvasTool::RectangleFilter), "activate rect filter");
-    SnowCanvasFilterStyle style;
-    style.type = SnowCanvasFilterType::SmartErase;
-    require(canvas.setCanvasFilterStyle(style, SnowCanvasFilterStylePropertyType),
-            "set Smart Erase type");
+    require(canvas.setCanvasTool(tool) && canvas.canvasTool() == tool, "activate rectangle tool");
+    if (tool == SnowCanvasTool::RectangleFilter) {
+        SnowCanvasFilterStyle style;
+        style.type = SnowCanvasFilterType::SmartErase;
+        require(canvas.setCanvasFilterStyle(style, SnowCanvasFilterStylePropertyType),
+                "set Smart Erase type");
+    }
     const auto mouse = [&](QEvent::Type type, QPointF point, Qt::MouseButton button,
                            Qt::MouseButtons buttons) {
         QMouseEvent event(type, point, point, point, button, buttons, Qt::NoModifier);
@@ -648,6 +650,13 @@ void widgetAndWorkerExport() {
                    .green() > 245;
     });
     const auto ready = runtime.smartEraseSnapshot();
+    const auto result = runtime.renderToImage(QRectF(0, 0, 128, 128), base.size(), sources);
+    if (tool == SnowCanvasTool::SmartEraser) {
+        require(canvas.canvasTool() == tool &&
+                    canvas.canvasStyleToolbarState().source ==
+                        SnowCanvasStyleToolbarSource::DefaultRectangleEraser,
+                "a completed Smart erase keeps the Eraser toolbar");
+    }
     require(canvas.setCanvasTool(SnowCanvasTool::Select), "select ready Smart Erase");
     mouse(QEvent::MouseButtonPress, QPointF(64, 64), Qt::LeftButton, Qt::LeftButton);
     mouse(QEvent::MouseMove, QPointF(70, 70), Qt::NoButton, Qt::LeftButton);
@@ -672,9 +681,7 @@ void widgetAndWorkerExport() {
     SnowCanvasRuntime worker;
     require(worker.restoreDocumentSession(document), "worker must restore Smart Erase document");
     worker.restoreSmartEraseSnapshot(ready);
-    require(worker.renderToImage(QRectF(0, 0, 128, 128), base.size(), sources)
-                    .pixelColor(64, 64)
-                    .green() > 245,
+    require(worker.renderToImage(QRectF(0, 0, 128, 128), base.size(), sources) == result,
             "ready export snapshot must survive worker restoration");
     worker.restoreSmartEraseSnapshot(pending);
     const auto pendingImage = worker.renderToImage(QRectF(0, 0, 128, 128), base.size(), sources);
@@ -697,11 +704,22 @@ void widgetAndWorkerExport() {
     const auto inverted = runtime.renderToImage(QRectF(0, 0, 128, 128), base.size(), sources);
     require(inverted.pixelColor(64, 64).green() < 10,
             "ordinary filter must render above completed Smart Erase");
+    return {preview, result};
+}
+
+void smartEraserMatchesRectangleFilter() {
+    const auto mosaic = widgetAndWorkerExport(SnowCanvasTool::RectangleFilter);
+    require(widgetAndWorkerExport(SnowCanvasTool::SmartEraser) == mosaic,
+            "Eraser and Mosaic must produce identical Smart erase previews and results");
 }
 } // namespace
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    if (app.arguments().contains(QStringLiteral("--smart-eraser-only"))) {
+        smartEraserMatchesRectangleFilter();
+        return 0;
+    }
     if (app.arguments().contains(QStringLiteral("--transparent-export-only"))) {
         transparentExportNeedsNoReconstruction();
         return 0;
@@ -718,7 +736,7 @@ int main(int argc, char** argv) {
     historicalCacheCleanup();
     reconstruction();
     transparentExportNeedsNoReconstruction();
-    widgetAndWorkerExport();
+    smartEraserMatchesRectangleFilter();
     std::cout << "Smart Erase tests passed\n";
     return 0;
 }

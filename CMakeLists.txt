@@ -848,7 +848,10 @@ if(SNOW_DRAW_QT_BUILD_TESTS)
         snow_draw_qt snow_canvas_image opencv_core opencv_imgproc)
     snow_shot_import_offscreen_platform(snow-canvas-smart-erase-tests)
     add_test(NAME snow-canvas-smart-erase-tests COMMAND snow-canvas-smart-erase-tests)
-    set_tests_properties(snow-canvas-smart-erase-tests PROPERTIES TIMEOUT 90 LABELS unit
+    add_test(NAME snow-canvas-smart-eraser-entry-tests
+        COMMAND snow-canvas-smart-erase-tests --smart-eraser-only)
+    set_tests_properties(snow-canvas-smart-erase-tests snow-canvas-smart-eraser-entry-tests
+        PROPERTIES TIMEOUT 90 LABELS unit
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:opencv_core>")
 

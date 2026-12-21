@@ -46,6 +46,7 @@ enum class SnowCanvasTool {
     Magnifier,
     SpeechBubble,
     Bracket,
+    SmartEraser,
 };
 
 enum class SnowCanvasCursorLayer {

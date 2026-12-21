@@ -174,7 +174,7 @@ class SnowCanvasRuntimeEditor final {
     bool select(quint32 index, quint32 generation);
     bool deleteSelected();
     bool deleteAllElements();
-    // Rectangle Eraser uses two corners; Brush Eraser accepts a stroke or a single dot.
+    // Rectangle eraser and Smart erase take two corners. Brush eraser takes a stroke or dot.
     bool erasePath(const QList<QPointF>& points,
                    SnowCanvasTool eraserTool = SnowCanvasTool::Eraser);
     bool duplicateSelected(QPointF offset = QPointF(20, 20));

@@ -121,6 +121,8 @@ SnowCanvasTool toCanvasTool(SnowActiveTool tool) {
         return SnowCanvasTool::RectangleEraser;
     case SNOW_ACTIVE_TOOL_BRUSH_ERASER:
         return SnowCanvasTool::BrushEraser;
+    case SNOW_ACTIVE_TOOL_SMART_ERASER:
+        return SnowCanvasTool::SmartEraser;
     case SNOW_ACTIVE_TOOL_DISTANCE:
         return SnowCanvasTool::Distance;
     case SNOW_ACTIVE_TOOL_ANGLE:
@@ -171,6 +173,8 @@ SnowActiveTool toEngineTool(SnowCanvasTool tool) {
         return SNOW_ACTIVE_TOOL_RECTANGLE_ERASER;
     case SnowCanvasTool::BrushEraser:
         return SNOW_ACTIVE_TOOL_BRUSH_ERASER;
+    case SnowCanvasTool::SmartEraser:
+        return SNOW_ACTIVE_TOOL_SMART_ERASER;
     case SnowCanvasTool::Distance:
         return SNOW_ACTIVE_TOOL_DISTANCE;
     case SnowCanvasTool::Angle:

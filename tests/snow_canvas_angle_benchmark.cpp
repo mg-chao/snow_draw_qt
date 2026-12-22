@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -63,6 +64,26 @@ void populate(SnowCanvasRuntime& runtime, int count, bool offscreen) {
                     operations.size(),
                 "each population operation must create one angle owner");
     }
+}
+
+void benchmarkSnapshotExport(int count, bool offscreen, int iterations, int repeat) {
+    SnowCanvasRuntime source;
+    populate(source, count, offscreen);
+    const auto snapshot = source.captureRenderSnapshot();
+    std::vector<double> times;
+    for (int i = -2; i < iterations; ++i) {
+        SnowCanvasRuntime worker;
+        require(worker.restoreRenderSnapshot(snapshot), "restore angle export fixture");
+        QElapsedTimer timer;
+        timer.start();
+        const auto image = worker.renderToImage({-600, -330, 1280, 720}, {1280, 720}, {});
+        const double elapsed = timer.nsecsElapsed() / 1.0e6;
+        require(!image.isNull(), "render angle export fixture");
+        if (i >= 0)
+            times.push_back(elapsed);
+    }
+    std::cout << (offscreen ? "offscreen" : "visible") << ',' << count << ',' << repeat << ','
+              << percentile(times, .5) << ',' << percentile(times, .95) << std::endl;
 }
 
 enum class Scenario { Preview, SameLabel, Wheel, Endpoint, ArcRadius, StaticPaint };
@@ -120,6 +141,9 @@ void run(const char* name, Scenario scenario, int count, bool offscreen, int wid
     require(canvas.setCanvasAngleStyle(style), "configure angle width");
     const QPointF a(840, 360), vertex(640, 360), b(640, 160);
     const QPointF arcDirection(std::sqrt(0.5), -std::sqrt(0.5));
+    // Automatic radius for the 200-unit arms and width-2 stroke used by the drag fixture.
+    constexpr double initialArcRadius = 40.5;
+    const auto dragRadius = [](int step) { return initialArcRadius + 10.0 + (step % 80) * 0.5; };
     if (scenario != Scenario::StaticPaint) {
         click(canvas, a);
         click(canvas, vertex);
@@ -132,7 +156,7 @@ void run(const char* name, Scenario scenario, int count, bool offscreen, int wid
             if (scenario == Scenario::Endpoint)
                 mouse(canvas, QEvent::MouseButtonPress, b, Qt::LeftButton, Qt::LeftButton);
             if (scenario == Scenario::ArcRadius)
-                mouse(canvas, QEvent::MouseButtonPress, vertex + arcDirection * 27.0,
+                mouse(canvas, QEvent::MouseButtonPress, vertex + arcDirection * initialArcRadius,
                       Qt::LeftButton, Qt::LeftButton);
         }
     } else {
@@ -161,8 +185,8 @@ void run(const char* name, Scenario scenario, int count, bool offscreen, int wid
             require(canvas.adjustAngleValue((i % 2 == 0 ? 1 : -1) * 0.017453292519943295),
                     "adjust selected angle");
         } else if (scenario == Scenario::ArcRadius) {
-            mouse(canvas, QEvent::MouseMove, vertex + arcDirection * (40.0 + (i % 80) * 0.5),
-                  Qt::NoButton, Qt::LeftButton);
+            mouse(canvas, QEvent::MouseMove, vertex + arcDirection * dragRadius(i), Qt::NoButton,
+                  Qt::LeftButton);
         } else if (scenario != Scenario::StaticPaint) {
             const double theta = scenario == Scenario::SameLabel
                                      ? 1.5707963267948966 + (i % 2) * .001
@@ -203,7 +227,7 @@ void run(const char* name, Scenario scenario, int count, bool offscreen, int wid
         requireSideLength(edited, 140.0);
     }
     if (scenario == Scenario::ArcRadius) {
-        const double radius = 40.0 + ((iterations + 29) % 80) * 0.5;
+        const double radius = dragRadius(iterations + 29);
         mouse(canvas, QEvent::MouseButtonRelease, vertex + arcDirection * radius, Qt::LeftButton);
         const auto edited = selectedAngle(runtime);
         require(edited.value(QStringLiteral("points")).toArray() == originalPoints &&
@@ -227,6 +251,17 @@ int main(int argc, char** argv) {
         qputenv("QT_QPA_FONTDIR", qgetenv("WINDIR") + "/Fonts");
 #endif
     QApplication application(argc, argv);
+    if (argc > 1 && std::string_view(argv[1]) == "--export") {
+        const int samples = argc > 2 ? std::max(1, std::atoi(argv[2])) : 20;
+        const int repeats = argc > 3 ? std::max(1, std::atoi(argv[3])) : 3;
+        std::cout << "visibility,annotations,repeat,render_p50_ms,render_p95_ms\n";
+        for (int repeat = 0; repeat < repeats; ++repeat) {
+            for (int count : {1, 100, 1000})
+                benchmarkSnapshotExport(count, false, samples, repeat);
+            benchmarkSnapshotExport(1000, true, samples, repeat);
+        }
+        return EXIT_SUCCESS;
+    }
     const int iterations = argc > 1 ? std::max(20, std::atoi(argv[1])) : 300;
     const int repeats = argc > 2 ? std::max(1, std::atoi(argv[2])) : 3;
     const int maximumCount = argc > 3 ? std::max(0, std::atoi(argv[3])) : 10000;

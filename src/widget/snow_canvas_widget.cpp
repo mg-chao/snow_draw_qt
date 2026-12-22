@@ -381,7 +381,8 @@ bool hitsSelectedText(SnowRuntime runtime, SnowViewport viewport, const QPointF&
 struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
     Impl(SnowCanvasWidget& widget, SnowCanvasRuntime& runtime)
         : widget(widget), runtimeBinding(runtime), cursorController(widget),
-          inputHandler(widget, cursorController), textInteraction(widget, cursorController) {}
+          inputHandler(widget, cursorController),
+          textInteraction(widget, cursorController, [this] { return renderFont(); }) {}
 
     bool stepFontSize(int direction);
     bool applyStyleEdit(const SnowCanvasStyleEdit& edit, bool rememberDraftEdit);
@@ -391,6 +392,13 @@ struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
     void initializeWidget();
     void initializeViewport();
     std::uint64_t runtimeViewportId() const override;
+    std::optional<QFont> canvasFont() const override {
+        return widget.font();
+    }
+    QFont renderFont() const {
+        const auto* owner = runtimeBinding.runtimeOwner();
+        return owner ? owner->renderFont() : widget.font();
+    }
     bool observesRuntimeViewport(std::uint64_t id) const override;
     void detachRuntimeForReplacement() override;
     void detachRuntime();
@@ -421,7 +429,8 @@ struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
     std::optional<SnowTextStyle> draftBeforeStylePreview;
     bool applyMutation(const std::function<snow_canvas_commands::MutationResult()>& mutate);
     unsigned presentationUpdateDepth = 0;
-    void refreshArrowTextMetrics();
+    void refreshTextMetrics() override;
+    void fontEnvironmentChanged();
     bool setSurfaceSizeAndSync(const QSize& size, bool emitSignals);
     bool setCameraAndSync(double centerX, double centerY, double zoom);
     void shutdown();
@@ -898,16 +907,8 @@ void SnowCanvasWidget::Impl::initializeWidget() {
     textRefineTimer.setSingleShot(true);
     QObject::connect(&textIdleTimer, &QTimer::timeout, &widget, [this] { finishTextPreview(); });
     QObject::connect(&textRefineTimer, &QTimer::timeout, &widget, [this] { refineText(); });
-    QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, &widget, [this]() {
-        const QPointer<SnowCanvasWidget> lifetime(&widget);
-        clearRenderState();
-        widget.update();
-        refreshArrowTextMetrics();
-        if (lifetime) {
-            cursorController.configureSerialNumberCursor(nullptr);
-            refreshPlacementCursor();
-        }
-    });
+    QObject::connect(qGuiApp, &QGuiApplication::fontDatabaseChanged, &widget,
+                     [this] { fontEnvironmentChanged(); });
     widget.setAttribute(Qt::WA_OpaquePaintEvent);
     widget.setAttribute(Qt::WA_InputMethodEnabled, false);
     widget.setMouseTracking(true);
@@ -2082,7 +2083,7 @@ void SnowCanvasWidget::Impl::clearRenderState() {
 }
 
 void SnowCanvasWidget::Impl::resetDocumentRetainedState() {
-    cursorController.configureSerialNumberCursor(nullptr);
+    cursorController.clearSerialNumberCursor();
     cursorController.setSymbolHoverCursor(std::nullopt);
     symbolCursorPath = {};
     symbolCursorBounds = {};
@@ -2441,9 +2442,9 @@ std::optional<QRectF> SnowCanvasWidget::textEditingBounds() const {
 }
 
 void SnowCanvasWidget::Impl::setTextEditingBounds(const std::optional<QRectF>& bounds) {
-    const auto result = textInteraction.setTextEditingBounds(
-        bounds, runtimeBinding.engine(), runtimeBinding.viewportHandle(),
-        displayState.displayCache(), widget.font());
+    const auto result = textInteraction.setTextEditingBounds(bounds, runtimeBinding.engine(),
+                                                             runtimeBinding.viewportHandle(),
+                                                             displayState.displayCache());
     if (result.success && snow_changed_viewports_count(result.changedViewports.get()) > 0) {
         if (!syncChangedViewports(result.changedViewports.get())) {
             return;
@@ -2716,7 +2717,7 @@ void SnowCanvasWidget::Impl::syncAfterEngineMutation(bool emitSignals) {
     SnowCanvasWidgetDisplayState::SyncResult result;
     if (hasViewport()) {
         result = displayState.sync(runtimeBinding.engine(), runtimeBinding.viewportHandle(),
-                                   widget.rect(), widget.font(), textInteraction.session());
+                                   widget.rect(), renderFont(), textInteraction.session());
         if (result.changes)
             queueStateChanges(*result.changes, emitSignals);
     }
@@ -2755,13 +2756,14 @@ void SnowCanvasWidget::Impl::syncAfterEngineMutation(bool emitSignals) {
 }
 
 bool SnowCanvasWidget::Impl::measurePresentationText() {
-    const auto labels =
-        textInteraction.measureArrowText(runtimeBinding.engine(), runtimeBinding.viewportHandle());
+    auto* runtime = runtimeBinding.runtimeOwner();
+    if (!runtime || !snow_canvas_runtime::Access::measureArrowText(*runtime))
+        return false;
     const auto serial = textInteraction.measureSerialLabelLayout(runtimeBinding.engine(),
                                                                  runtimeBinding.viewportHandle());
     const auto bubbles = textInteraction.measureSpeechBubbleText(runtimeBinding.engine(),
                                                                  runtimeBinding.viewportHandle());
-    return labels.success && serial.success && bubbles.success;
+    return serial.success && bubbles.success;
 }
 
 bool SnowCanvasWidget::Impl::withPresentationUpdate(const std::function<bool()>& update,
@@ -2843,18 +2845,28 @@ bool SnowCanvasWidget::Impl::syncChangedViewports(SnowChangedViewportList change
            runtimeBinding.engine() == engineLease.get();
 }
 
-void SnowCanvasWidget::Impl::refreshArrowTextMetrics() {
-    textInteraction.invalidateArrowTextMetrics();
-    if (hasViewport()) {
-        if (!withPresentationUpdate([&]() {
-                return textInteraction
-                    .refreshActiveDraftMetrics(runtimeBinding.engine(),
-                                               runtimeBinding.viewportHandle())
-                    .success;
-            })) {
-            return;
-        }
-    }
+void SnowCanvasWidget::Impl::fontEnvironmentChanged() {
+    if (auto* owner = runtimeBinding.runtimeOwner())
+        snow_canvas_runtime::Access::fontEnvironmentChanged(*owner, *this);
+}
+
+void SnowCanvasWidget::Impl::refreshTextMetrics() {
+    if (shuttingDown || !hasViewport())
+        return;
+    const QPointer<SnowCanvasWidget> lifetime(&widget);
+    clearRenderState();
+    if (!lifetime || !hasViewport())
+        return;
+    widget.update();
+    cursorController.clearSerialNumberCursor();
+    textInteraction.invalidateTextMetrics();
+    if (withPresentationUpdate([&] {
+            return textInteraction
+                .refreshActiveDraftMetrics(runtimeBinding.engine(), runtimeBinding.viewportHandle())
+                .success;
+        }) &&
+        lifetime)
+        refreshPlacementCursor();
 }
 
 bool SnowCanvasWidget::Impl::applyMutationResult(
@@ -3057,7 +3069,7 @@ void SnowCanvasWidget::Impl::refreshSymbolCursor() {
 void SnowCanvasWidget::Impl::refreshSerialNumberCursor() {
     if (!hasViewport() || !interactionEnabled() ||
         displayState.snapshot().activeTool != SNOW_ACTIVE_TOOL_SERIAL_NUMBER) {
-        cursorController.configureSerialNumberCursor(nullptr);
+        cursorController.clearSerialNumberCursor();
         return;
     }
     const QPointF position = cursorPointerPosition.value_or(widget.mapFromGlobal(QCursor::pos()));
@@ -3068,11 +3080,11 @@ void SnowCanvasWidget::Impl::refreshSerialNumberCursor() {
     if (snow_viewport_visit_serial_number_cursor_preview(
             runtimeBinding.engine(), runtimeBinding.viewportHandle(), position.x(), position.y(),
             cursorPointerModifiers, copyPreview, &preview) != SNOW_OK) {
-        cursorController.configureSerialNumberCursor(nullptr);
+        cursorController.clearSerialNumberCursor();
         return;
     }
     cursorController.configureSerialNumberCursor(
-        &preview, displayState.displayCache().sceneInfo().camera_zoom);
+        preview, renderFont(), displayState.displayCache().sceneInfo().camera_zoom);
 }
 
 void SnowCanvasWidget::Impl::applyCanvasToolCursor(SnowCanvasTool tool) {
@@ -3149,6 +3161,7 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setClipRegion(exposedRegion);
     painter.save();
+    painter.setFont(renderFont());
     if (contentClip)
         painter.setClipRect(::canvasToViewTransform(cache.sceneInfo()).mapRect(*contentClip),
                             Qt::IntersectClip);
@@ -3242,7 +3255,7 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
         snow_canvas_renderer::renderOverlayItems(
             painter, cache.overlayInfo(), cache.overlayItems(), cache.overlayItemCount(),
             painter.clipRegion(), &cache.sceneInfo(), cache.sceneItems(), cache.sceneItemCount());
-        textInteraction.renderEditorOverlay(painter, widget.font(), cache);
+        textInteraction.renderEditorOverlay(painter, cache);
         if (!symbolCursorPath.isEmpty() && !cursorController.hasHostCursor()) {
             if (contentClip)
                 painter.setClipRect(canvasToViewTransform().mapRect(*contentClip),
@@ -3363,11 +3376,7 @@ bool SnowCanvasWidget::event(QEvent* event) {
         (event->type() == QEvent::FontChange || event->type() == QEvent::ApplicationFontChange ||
          event->type() == QEvent::DevicePixelRatioChange ||
          event->type() == QEvent::ScreenChangeInternal)) {
-        m_impl->clearRenderState();
-        m_impl->refreshArrowTextMetrics();
-        if (lifetime) {
-            m_impl->refreshPlacementCursor();
-        }
+        m_impl->fontEnvironmentChanged();
     }
     return handled;
 }
@@ -3445,8 +3454,7 @@ bool SnowCanvasWidget::Impl::handleMousePress(QMouseEvent* event,
             rightQuickSelectionEligible,
         });
     if (plan.shouldHandleEditorPress) {
-        return textInteraction.handleEditorMousePress(event, displayState.displayCache(),
-                                                      widget.font());
+        return textInteraction.handleEditorMousePress(event, displayState.displayCache());
     }
     if (!plan.shouldFocusWidget) {
         return false;
@@ -3605,7 +3613,7 @@ bool SnowCanvasWidget::Impl::handleMouseMove(QMouseEvent* event,
         event->accept();
         return true;
     }
-    if (textInteraction.handleEditorMouseMove(event, displayState.displayCache(), widget.font())) {
+    if (textInteraction.handleEditorMouseMove(event, displayState.displayCache())) {
         return true;
     }
     const SnowInputEvent input =
@@ -4304,7 +4312,7 @@ SnowCanvasWidget::Impl::StylePreviewClearResult SnowCanvasWidget::Impl::clearSty
         draft && textInteraction.isActive()) {
         auto& session = textInteraction.session();
         const auto& scene = displayState.displayCache().sceneInfo();
-        widget.update(session.applyTextStyle(*draft, widget.font(), scene));
+        widget.update(session.applyTextStyle(*draft, renderFont(), scene));
     }
     ScopedChangedViewportList changed;
     std::uint8_t targetCurrent = 0;
@@ -4481,7 +4489,7 @@ bool SnowCanvasWidget::Impl::handleInputMethodEvent(QInputMethodEvent* event) {
     SnowCanvasWidgetTextInteraction::InputMethodEventResult result =
         textInteraction.handleInputMethodEvent(event, runtimeBinding.engine(),
                                                runtimeBinding.viewportHandle(),
-                                               displayState.displayCache(), widget.font());
+                                               displayState.displayCache());
     if (result.changedViewports.get())
         noteTextInput(snow_canvas_text_render::PaintQuality::Edit);
     if (!syncChangedViewports(result.changedViewports.get())) {
@@ -4505,8 +4513,7 @@ QVariant SnowCanvasWidget::Impl::inputMethodQuery(Qt::InputMethodQuery query) co
     if (!interactionEnabled()) {
         return widget.QWidget::inputMethodQuery(query);
     }
-    QVariant value =
-        textInteraction.inputMethodQuery(query, displayState.displayCache(), widget.font());
+    QVariant value = textInteraction.inputMethodQuery(query, displayState.displayCache());
     if (value.isValid()) {
         return value;
     }

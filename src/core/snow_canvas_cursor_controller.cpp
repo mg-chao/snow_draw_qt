@@ -20,7 +20,7 @@ void SnowCanvasCursorController::setCursor(SnowCanvasCursorLayer layer, const QC
 void SnowCanvasCursorController::clearCursor(SnowCanvasCursorLayer layer) {
     if (layer == SnowCanvasCursorLayer::CanvasTool) {
         m_engineCursorStyle.reset();
-        configureSerialNumberCursor(nullptr);
+        clearSerialNumberCursor();
     }
     cursorForLayer(layer).reset();
     applyResolvedCursor(m_widget.devicePixelRatioF());
@@ -114,7 +114,7 @@ void SnowCanvasCursorController::setEngineCursor(SnowCursorStyle style, qreal dp
     } else if (style == SNOW_CURSOR_STYLE_SERIAL_NUMBER && m_serialNumberPreview) {
         if (!m_serialNumberCursor) {
             m_serialNumberCursor = snow_canvas_input::serialNumberCursor(
-                *m_serialNumberPreview, m_widget.font(), m_serialNumberZoom, dpr);
+                *m_serialNumberPreview, m_serialNumberFont, m_serialNumberZoom, dpr);
         }
         m_canvasToolCursor = *m_serialNumberCursor;
     } else {
@@ -146,20 +146,20 @@ void SnowCanvasCursorController::refreshDevicePixelRatio(qreal devicePixelRatio)
     }
 }
 
-void SnowCanvasCursorController::configureSerialNumberCursor(const SnowCanvasSceneItem* preview,
-                                                             double zoom) {
-    if (preview == nullptr) {
-        m_serialNumberPreview.reset();
-        m_serialNumberCursorKey.clear();
-        m_serialNumberCursor.reset();
-        return;
-    }
-    const QByteArray key =
-        snow_canvas_input::serialNumberCursorKey(*preview, m_widget.font(), zoom);
+void SnowCanvasCursorController::clearSerialNumberCursor() {
+    m_serialNumberPreview.reset();
+    m_serialNumberCursorKey.clear();
+    m_serialNumberCursor.reset();
+}
+
+void SnowCanvasCursorController::configureSerialNumberCursor(const SnowCanvasSceneItem& preview,
+                                                             const QFont& font, double zoom) {
+    const QByteArray key = snow_canvas_input::serialNumberCursorKey(preview, font, zoom);
     if (m_serialNumberPreview && key == m_serialNumberCursorKey) {
         return;
     }
-    m_serialNumberPreview = *preview;
+    m_serialNumberPreview = preview;
+    m_serialNumberFont = font;
     m_serialNumberCursorKey = key;
     m_serialNumberZoom = zoom;
     m_serialNumberCursor.reset();

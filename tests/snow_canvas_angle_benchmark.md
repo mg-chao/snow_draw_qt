@@ -7,6 +7,7 @@ Build benchmarks only with the Release performance preset:
 ```powershell
 cmake --build --preset build-windows-msvc-performance --target snow-canvas-angle-benchmark snow-canvas-distance-benchmark
 & build/windows-msvc-performance/snow_draw_qt/Release/snow-canvas-angle-benchmark.exe 100 3 10000 > build/angle-final.csv
+& build/windows-msvc-performance/snow_draw_qt/Release/snow-canvas-angle-benchmark.exe --export 20 3 > build/angle-export.csv
 & build/windows-msvc-performance/snow_draw_qt/Release/snow-canvas-distance-benchmark.exe 100 3 > build/distance-final.csv
 ```
 
@@ -15,6 +16,11 @@ annotation count. Defaults are 300, 3, and 10,000. Each scenario warms up for 30
 document population and first text measurement are outside the measured interval. The
 reported run uses 100 measured iterations per repeat, giving 300 samples per scenario.
 Run the two executables sequentially after builds and tests finish.
+
+The optional `--export` mode takes a sample count and repeat count. Each sample restores
+a snapshot in a fresh runtime and times the first 1280 by 720 render, including label
+measurement. Snapshot capture and restoration occur outside the timer. Each repeat
+discards two warm-up renders and reports the median and 95th percentile in milliseconds.
 
 The offscreen Qt widget is 1280 by 720 at device pixel ratio 1. Inputs go through the widget
 and its Rust engine. Preview and endpoint samples change the displayed integer angle;

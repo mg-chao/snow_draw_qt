@@ -4,6 +4,7 @@
 #include "snow_canvas_export.h"
 
 #include "snow_canvas_display_cache.h"
+#include "snow_canvas_ffi_handles.h"
 #include "snow_canvas_lifecycle.h"
 #include "snow_canvas_pen_mask_atlas.h"
 #include "snow_canvas_renderer.h"
@@ -30,8 +31,11 @@ struct ExportProjection {
     QSize outputSize;
 
     bool isValid() const {
-        return canvasRect.isValid() && !canvasRect.isEmpty() && outputSize.width() > 0 &&
-               outputSize.height() > 0;
+        return canvasRect.isValid() && !outputSize.isEmpty() && std::isfinite(canvasRect.x()) &&
+               std::isfinite(canvasRect.y()) &&
+               canvasRect.width() <= std::numeric_limits<int>::max() &&
+               canvasRect.height() <= std::numeric_limits<int>::max() && std::isfinite(scaleX()) &&
+               std::isfinite(scaleY());
     }
 
     double scaleX() const {
@@ -115,24 +119,23 @@ void renderSources(QPainter& painter, const ExportProjection& projection,
 
 bool synchronizeRuntimeScene(SnowRuntime runtime, const ExportProjection& projection,
                              SnowCanvasViewport& viewport, SnowCanvasDisplayCache& displayCache) {
-    if (runtime == nullptr) {
-        return false;
-    }
     if (!snow_canvas_lifecycle::initializeEngine(runtime, viewport, displayCache).hasViewport) {
         return false;
     }
 
+    // Publish the final camera and surface together. Intermediate views can be
+    // much more expensive than the requested crop.
+    ScopedPresentationUpdate update(runtime);
     const QSize surfaceSize(static_cast<int>(positiveCeil(projection.canvasRect.width())),
                             static_cast<int>(positiveCeil(projection.canvasRect.height())));
-    if (!snow_canvas_lifecycle::setSurfaceSize(runtime, viewport, surfaceSize) ||
+    if (!update.isActive() ||
+        !snow_canvas_lifecycle::setSurfaceSize(runtime, viewport, surfaceSize) ||
         !snow_canvas_lifecycle::setCamera(runtime, viewport, projection.canvasRect.center().x(),
                                           projection.canvasRect.center().y(), 1.0)) {
         return false;
     }
-    if (!displayCache.sync(runtime, viewport.get())) {
-        return false;
-    }
-    return true;
+    ScopedChangedViewportList changed;
+    return update.finish(changed) && displayCache.sync(runtime, viewport.get());
 }
 
 bool requiresBackgroundRaster(const SnowCanvasDisplayCache& displayCache) {
@@ -328,23 +331,24 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
                      const QSize& outputSize, const QList<CanvasExportSource>& sources,
                      const SnowCanvasSmartEraseSnapshot& smartErase,
                      const QImage& preparedBackground,
-                     const SnowCanvasExportBackgroundOverlay& backgroundOverlay) {
+                     const SnowCanvasExportBackgroundOverlay& backgroundOverlay,
+                     const QFont& baseFont) {
     const ExportProjection projection{virtualSelectionRect, outputSize};
-    if (outputSize.width() <= 0 || outputSize.height() <= 0 ||
+    if (!projection.isValid() ||
         (!preparedBackground.isNull() && preparedBackground.size() != outputSize)) {
         return {};
     }
 
     QImage output = snowCanvasAllocateZeroedImage(outputSize, QImage::Format_ARGB32_Premultiplied);
-    if (output.isNull() || !projection.isValid()) {
-        return output;
-    }
+    if (output.isNull())
+        return {};
 
     // Keep compositor scratch surfaces at export resolution. The temporary DPR
     // describes rasterization only; exported images always carry DPR 1.
     const qreal rasterScale = rasterScaleForProjection(projection);
     output.setDevicePixelRatio(rasterScale);
     QPainter painter(&output);
+    painter.setFont(baseFont);
     configureExportPainter(painter, rasterScale);
     SnowCanvasViewport viewport;
     SnowCanvasDisplayCache displayCache;
@@ -352,7 +356,9 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
     baseImageSources.reserve(sources.size());
     for (const auto& source : sources)
         baseImageSources.append({source.image, source.canvasRect, source.coverage});
-    const bool synchronized = synchronizeRuntimeScene(runtime, projection, viewport, displayCache);
+    // A source-only export is valid without a runtime. Never silently drop requested annotations.
+    if (runtime && !synchronizeRuntimeScene(runtime, projection, viewport, displayCache))
+        return {};
     const auto paintOverlay = [&](QPainter& target) {
         if (!backgroundOverlay)
             return true;
@@ -365,8 +371,8 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
         target.restore();
         return painted;
     };
-    if (!synchronized || (!requiresBackgroundRaster(displayCache) &&
-                          !snow_canvas_smart_erase::hasItems(smartErase))) {
+    if (!runtime || (!requiresBackgroundRaster(displayCache) &&
+                     !snow_canvas_smart_erase::hasItems(smartErase))) {
         if (preparedBackground.isNull())
             renderSources(painter, projection, sources);
         else
@@ -375,13 +381,13 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
             return {};
         if (backgroundOverlay)
             ++g_renderDiagnostics.directBackgroundOverlayCount;
-        if (synchronized) {
+        if (runtime) {
             ++g_renderDiagnostics.directSourceFastPathCount;
             if (hasDocumentDrawing(displayCache))
                 renderRuntimeScene(painter, projection, {}, displayCache, smartErase,
                                    baseImageSources);
         } else {
-            ++g_renderDiagnostics.unsynchronizedFallbackCount;
+            ++g_renderDiagnostics.sourceOnlyCount;
         }
         painter.end();
         output.setDevicePixelRatio(1.0);
@@ -441,14 +447,8 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
             std::max(g_renderDiagnostics.backgroundOverlayScratchBytes,
                      static_cast<std::size_t>(background.sizeInBytes()));
     }
-    if (synchronized) {
-        ++g_renderDiagnostics.fullCompositorPathCount;
-        renderRuntimeScene(painter, projection, background, displayCache, smartErase,
-                           baseImageSources);
-    } else {
-        ++g_renderDiagnostics.unsynchronizedFallbackCount;
-        painter.drawImage(QRect(QPoint(0, 0), outputSize), background);
-    }
+    ++g_renderDiagnostics.fullCompositorPathCount;
+    renderRuntimeScene(painter, projection, background, displayCache, smartErase, baseImageSources);
     painter.end();
     output.setDevicePixelRatio(1.0);
     return output;
@@ -553,15 +553,10 @@ QImage renderTilesToImage(SnowRuntime runtime, const QRectF& sourceFrame,
                           const QList<CanvasExportTile>& tiles,
                           const QList<CanvasExportSource>& sources,
                           const SnowCanvasSmartEraseSnapshot& smartErase,
-                          const QImage& preparedBackground) {
+                          const QImage& preparedBackground, const QFont& baseFont) {
     const ExportProjection projection{sourceFrame, sourcePixelSize};
     if (!projection.isValid() || outputSize.isEmpty() || tiles.isEmpty() ||
         (!preparedBackground.isNull() && preparedBackground.size() != outputSize) ||
-        !std::isfinite(sourceFrame.x()) || !std::isfinite(sourceFrame.y()) ||
-        !std::isfinite(sourceFrame.width()) || !std::isfinite(sourceFrame.height()) ||
-        sourceFrame.width() > std::numeric_limits<int>::max() ||
-        sourceFrame.height() > std::numeric_limits<int>::max() ||
-        !std::isfinite(projection.scaleX()) || !std::isfinite(projection.scaleY()) ||
         projection.scaleX() > 256 || projection.scaleY() > 256 ||
         qint64(outputSize.width()) * outputSize.height() > std::numeric_limits<int>::max() / 4)
         return {};
@@ -586,6 +581,9 @@ QImage renderTilesToImage(SnowRuntime runtime, const QRectF& sourceFrame,
     }
     const qreal rasterScale = rasterScaleForProjection(projection);
     output.setDevicePixelRatio(rasterScale);
+    QPainter painter(&output);
+    painter.setFont(baseFont);
+    configureExportPainter(painter, rasterScale);
     SnowCanvasViewport viewport;
     SnowCanvasDisplayCache displayCache;
     const bool hasContent = snow_runtime_has_document_content(runtime) != 0 ||
@@ -604,8 +602,6 @@ QImage renderTilesToImage(SnowRuntime runtime, const QRectF& sourceFrame,
     context.viewportRect = QRect(QPoint(), sourceFrame.size().toSize());
     context.canvasToViewTransform.translate(-sourceFrame.x(), -sourceFrame.y());
     context.devicePixelRatio = rasterScale;
-    QPainter painter(&output);
-    configureExportPainter(painter, rasterScale);
     const bool drawing =
         hasDocumentDrawing(displayCache) || snow_canvas_smart_erase::hasItems(smartErase);
     std::optional<ExportScene> scene;

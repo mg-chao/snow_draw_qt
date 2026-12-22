@@ -20,6 +20,10 @@ class ClientRegistry final {
     };
 
   public:
+    struct Canvas {
+        const Client* client;
+        QFont font;
+    };
     using DetachedClients = QList<std::shared_ptr<Registration>>;
 
     ClientRegistry() = default;
@@ -29,6 +33,8 @@ class ClientRegistry final {
 
     void registerClient(Client* client);
     void unregisterClient(Client* client);
+    std::optional<Canvas> primaryCanvas() const;
+    void refreshTextMetrics();
 
     DetachedClients detachForRuntimeReplacement(const std::function<bool()>& isCurrent);
     void attachAfterRuntimeReplacement(const DetachedClients& clients, SnowRuntime runtime,

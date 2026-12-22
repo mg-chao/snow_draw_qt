@@ -253,29 +253,34 @@ void controllerDpiAndSeedCaching() {
     auto item = fixture.preview();
     QWidget widget;
     SnowCanvasCursorController controller(widget);
-    controller.configureSerialNumberCursor(&item, 1);
+    auto sharedFont = widget.font();
+    sharedFont.setStretch(170);
+    controller.configureSerialNumberCursor(item, sharedFont, 1);
     controller.setEngineCursor(SNOW_CURSOR_STYLE_SERIAL_NUMBER);
     const auto first = widget.cursor();
     item.center_x += 100;
     ++item.stroke_rendering_seed;
-    controller.configureSerialNumberCursor(&item, 1);
+    controller.configureSerialNumberCursor(item, sharedFont, 1);
     require(widget.cursor() == first, "architect motion ignores position-only seed changes");
     for (qreal dpr : {1.0, 1.5, 2.0}) {
         controller.refreshDevicePixelRatio(dpr);
         require(widget.cursor().pixmap().devicePixelRatio() == dpr,
                 "DPI change rebuilds native cursor");
+        const auto expected = snow_canvas_input::serialNumberCursor(item, sharedFont, 1, dpr);
+        require(widget.cursor().pixmap().toImage() == expected.pixmap().toImage(),
+                "DPI changes preserve the runtime font in the serial number preview");
         const auto cached = widget.cursor();
         controller.refreshDevicePixelRatio(dpr);
         require(widget.cursor() == cached, "unchanged DPI reuses native cursor");
     }
     item.stroke_rendering_style = SNOW_STROKE_RENDERING_STYLE_ARTIST;
-    controller.configureSerialNumberCursor(&item, 1);
+    controller.configureSerialNumberCursor(item, sharedFont, 1);
     const auto rough = widget.cursor();
     ++item.stroke_rendering_seed;
-    controller.configureSerialNumberCursor(&item, 1);
+    controller.configureSerialNumberCursor(item, sharedFont, 1);
     require(widget.cursor() != rough, "rough stroke seed changes refresh the preview");
     controller.setEngineCursor(SNOW_CURSOR_STYLE_MOVE);
-    controller.configureSerialNumberCursor(&item, 2);
+    controller.configureSerialNumberCursor(item, sharedFont, 2);
     require(widget.cursor().shape() == Qt::SizeAllCursor,
             "preview updates preserve selection cursors");
     const auto huge = snow_canvas_input::serialNumberCursor(item, widget.font(), 1e8, 2);

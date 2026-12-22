@@ -8,7 +8,6 @@
 #include "snow_canvas_text_measurement.h"
 #include "snow_canvas_text_render.h"
 #include "snow_canvas_text_layout.h"
-#include "snow_canvas_viewport.h"
 #include "snow_canvas_ffi_handles.h"
 #include "snow_canvas_type_conversions.h"
 
@@ -439,26 +438,24 @@ void arrowLabelRemeasuresAfterHostFontChange() {
                 originalWidth + 10.0,
             "host font changes invalidate cached natural metrics before the next geometry commit");
     const SnowRuntime engine = snow_canvas_runtime::Access::handle(runtime);
-    SnowCanvasViewport inspection;
-    require(inspection.create(engine, snow_canvas_viewport::defaultEngineConfig()),
-            "create measurement inspection viewport");
-    require(snow_viewport_invalidate_arrow_text_layouts(engine, inspection.get()) == SNOW_OK,
+    require(snow_runtime_invalidate_arrow_text_layouts(engine) == SNOW_OK,
             "invalidate before supplying new host measurements");
-    SnowArrowTextLayoutRequest request{};
-    std::uint32_t count = 0;
-    require(snow_viewport_get_arrow_text_layout_requests(engine, inspection.get(), &request, 1,
-                                                         &count) == SNOW_OK &&
-                count == 1,
-            "one pending measurement after invalidation");
-    const SnowArrowTextLayoutMetrics metrics{request.info.id, request.key, {100, 25, 95, 25}, 0, 0};
+    int count = 0;
+    const auto measure = [](void* context, const SnowSceneDisplayItem*, double, std::uint32_t,
+                            SnowArrowTextLayoutMetrics* metrics) -> std::uint8_t {
+        ++*static_cast<int*>(context);
+        *metrics = {{100, 25, 95, 25}, 0, 0};
+        return 1;
+    };
     ScopedChangedViewportList changed;
-    require(snow_viewport_apply_arrow_text_layout_metrics_ex(engine, inspection.get(), &metrics, 1,
-                                                             changed.outParam()) == SNOW_OK,
+    require(snow_runtime_measure_pending_arrow_text(engine, measure, &count, changed.outParam()) ==
+                    SNOW_OK &&
+                count == 1 && changed.get(),
             "accept measurements without a known natural width");
-    require(snow_viewport_get_arrow_text_layout_requests(engine, inspection.get(), nullptr, 0,
-                                                         &count) == SNOW_OK &&
-                count == 0,
-            "measurements satisfy the exact constraint");
+    require(snow_runtime_measure_pending_arrow_text(engine, measure, &count, changed.outParam()) ==
+                    SNOW_OK &&
+                count == 1 && !changed.get(),
+            "measurements satisfy the exact constraint without republishing the scene");
 }
 
 void arrowRatioEditsRenderAndRoundTrip() {

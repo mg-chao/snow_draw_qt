@@ -15,8 +15,10 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <future>
 #include <iostream>
 #include <limits>
+#include <memory>
 
 namespace {
 constexpr double radiansPerDegree = 0.017453292519943295;
@@ -607,6 +609,272 @@ void arcHandleAndBodyDragAtDifferentZooms() {
     }
 }
 
+struct EditedAngle {
+    QByteArray snapshot;
+    QByteArray history;
+    QImage preview;
+};
+
+EditedAngle editedAngle(SnowCanvasAngleUnit unit) {
+    SnowCanvasRuntime runtime;
+    SnowCanvasWidget canvas(runtime);
+    prepare(canvas);
+    canvas.setClearBackgroundEnabled(false);
+    angle(canvas);
+    require(canvas.setCanvasTool(SnowCanvasTool::Select), "select angle for resizing");
+    click(canvas, {440, 180});
+    auto style = canvas.canvasStyleToolbarState().angleStyle;
+    style.strokeWidth = 8;
+    style.unit = unit;
+    style.decimalPlaces = unit == SnowCanvasAngleUnit::Degrees ? 0 : 3;
+    require(canvas.setCanvasAngleStyle(style) &&
+                only(runtime, QStringLiteral("Text")).value(QStringLiteral("font_size")) == 40,
+            "increasing stroke width doubles the generated label's font size");
+    return {runtime.serializeDocumentSnapshot(), runtime.serializeDocumentHistory(),
+            canvas.renderContentToImage(canvas.size())};
+}
+
+void restoredAngleIsMeasuredBeforeFirstPaint() {
+    const auto degrees = editedAngle(SnowCanvasAngleUnit::Degrees);
+    const auto radians = editedAngle(SnowCanvasAngleUnit::Radians);
+    const QSize size = degrees.preview.size();
+    const QRectF frame(-300, -180, 600, 360);
+    require(!degrees.preview.isNull() && degrees.preview != radians.preview,
+            "different angle units have distinct previews");
+
+    SnowCanvasRuntime runtime;
+    SnowCanvasWidget canvas(runtime);
+    canvas.resize(size);
+    canvas.setClearBackgroundEnabled(false);
+    canvas.show();
+    QApplication::processEvents();
+    require(runtime.restoreDocumentSession(degrees.snapshot) &&
+                canvas.renderContentToImage(size) == degrees.preview,
+            "a widget already attached during snapshot restore paints the measured angle");
+    require(runtime.restoreDocumentHistory(degrees.history) &&
+                canvas.renderContentToImage(size) == degrees.preview,
+            "history restore measures labels before publishing the first scene");
+    require(runtime.undo() && runtime.renderToImage(frame, size, {}) != degrees.preview &&
+                runtime.redo() && canvas.renderContentToImage(size) == degrees.preview,
+            "runtime undo and redo refresh the preview without another input event");
+    require(runtime.restoreDocumentHistoryPreservingEditorStyles(radians.history) &&
+                canvas.renderContentToImage(size) == radians.preview &&
+                runtime.renderToImage(frame, size, {}) == radians.preview,
+            "history replacement changes the label even when IDs and revision match");
+
+    SnowCanvasRuntime worker;
+    for (const auto* doc : {&degrees, &radians}) {
+        require(worker.restoreDocumentHistoryPreservingEditorStyles(doc->history) &&
+                    worker.renderToImage(frame, size, {}) == doc->preview,
+                "reusing a headless runtime never reuses the previous document's label");
+    }
+}
+
+QRect angleLabelInk(const QImage& image) {
+    // The fixture's label is above the arc and to the right of the vertical arm.
+    QRect ink;
+    for (int y = 20; y < 120; ++y) {
+        for (int x = 320; x < 480; ++x) {
+            const auto color = image.pixelColor(x, y);
+            if (color.alpha() > 100 && color.red() > color.green() + 80)
+                ink |= QRect(x, y, 1, 1);
+        }
+    }
+    return ink;
+}
+
+void restoredExportMatchesEditedAngleLabel() {
+    const auto edited = editedAngle(SnowCanvasAngleUnit::Degrees);
+    SnowCanvasRuntime runtime;
+    require(runtime.restoreDocumentSession(edited.snapshot),
+            "restore angle before attaching a widget");
+    SnowCanvasWidget canvas(runtime);
+    canvas.resize(600, 360);
+    canvas.setClearBackgroundEnabled(false);
+    canvas.show();
+    QApplication::processEvents();
+
+    const QRectF frame(-300, -180, 600, 360);
+    const QSize size = canvas.size();
+    const auto preview = canvas.renderContentToImage(size);
+    require(preview == edited.preview, "attaching a widget measures a previously restored label");
+    const auto snapshot = runtime.serializeDocumentSnapshot();
+    SnowCanvasRuntime restored;
+    require(!preview.isNull() && restored.restoreDocumentSession(snapshot),
+            "restore the edited angle without a widget");
+    const auto exported = restored.renderToImage(frame, size, {});
+    require(exported == preview,
+            "snapshot export preserves the editor's single-line angle label and placement");
+    QImage painted(size, QImage::Format_ARGB32_Premultiplied);
+    painted.fill(Qt::transparent);
+    canvas.render(&painted);
+    const auto widgetInk = angleLabelInk(painted);
+    const auto exportInk = angleLabelInk(exported);
+    // Widget text can use a cached glyph raster with slightly different edge coverage.
+    require(!widgetInk.isEmpty() && !exportInk.isEmpty() &&
+                widgetInk.adjusted(-2, -2, 2, 2).contains(exportInk) &&
+                exportInk.adjusted(-2, -2, 2, 2).contains(widgetInk),
+            "the actual widget paint and the export place the angle label at the same bounds");
+    require(restored.serializeDocumentSnapshot() == snapshot && !restored.canUndo(),
+            "export measurements leave the document and history unchanged");
+
+    SnowCanvasRuntime tiled;
+    require(tiled.restoreDocumentSession(snapshot), "start tiled export with fresh metrics");
+    const QSize scaledSize = size * 2;
+    const QRect tile(size.width(), 0, size.width(), size.height());
+    require(tiled.renderTilesToImage(frame, scaledSize, tile.size(), {{tile, {0, 0}}}, {}) ==
+                canvas.renderContentToImage(scaledSize).copy(tile),
+            "scaled tile preserves the label's size and placement in canvas coordinates");
+}
+
+void workerUsesTheCapturedPreviewFont() {
+    SnowCanvasRuntime runtime;
+    SnowCanvasWidget canvas(runtime);
+    prepare(canvas);
+    canvas.setClearBackgroundEnabled(false);
+    angle(canvas);
+    require(canvas.setCanvasTool(SnowCanvasTool::Select), "finish the angle");
+    click(canvas, {10, 10});
+    const QRectF frame(-300, -180, 600, 360);
+    const QSize size = canvas.size() * 2;
+    const auto original = canvas.renderContentToImage(size);
+    const QFont originalFont = canvas.font();
+    QFont spaced = originalFont;
+    spaced.setLetterSpacing(QFont::AbsoluteSpacing, 5.0);
+    canvas.setFont(spaced);
+    const auto preview = canvas.renderContentToImage(size);
+    require(!preview.isNull() && preview != original &&
+                runtime.renderToImage(frame, size, {}) == preview,
+            "the preview and live export use the same custom font");
+    const auto snapshot = runtime.captureRenderSnapshot();
+    SnowCanvasRuntime clone;
+    SnowCanvasWidget second(clone);
+    second.resize(canvas.size());
+    second.setClearBackgroundEnabled(false);
+    second.show();
+    QApplication::processEvents();
+    require(clone.cloneDocumentSessionFrom(runtime) &&
+                second.renderContentToImage(size) == original,
+            "a cloned document remeasures for its destination canvas");
+    canvas.setFont(originalFont);
+    auto worker = std::async(std::launch::async, [snapshot, frame, size] {
+        SnowCanvasRuntime restored;
+        if (!restored.restoreRenderSnapshot(snapshot))
+            return QImage();
+        return restored.renderToImage(frame, size, {});
+    });
+    require(worker.get() == preview, "a later font change cannot affect a queued export");
+    require(canvas.renderContentToImage(size) == original,
+            "restoring the font also restores the original metrics");
+}
+
+void snapshotFreezesInheritedApplicationFont() {
+    SnowCanvasRuntime runtime;
+    SnowCanvasWidget canvas(runtime);
+    prepare(canvas);
+    canvas.setClearBackgroundEnabled(false);
+    angle(canvas);
+    const QRectF frame(-300, -180, 600, 360);
+    const auto size = canvas.size();
+    const auto preview = canvas.renderContentToImage(size);
+    const auto snapshot = runtime.captureRenderSnapshot();
+    const auto previous = QApplication::font();
+    auto spaced = previous;
+    spaced.setLetterSpacing(QFont::AbsoluteSpacing, 8.0);
+    QApplication::setFont(spaced);
+    QApplication::processEvents();
+    require(canvas.renderContentToImage(size) != preview,
+            "the live view inherits the new application font");
+    auto worker = std::async(std::launch::async, [snapshot, frame, size, preview] {
+        SnowCanvasRuntime restored;
+        return restored.restoreRenderSnapshot(snapshot) &&
+               restored.renderToImage(frame, size, {}) == preview &&
+               restored.renderTilesToImage(frame, size, size, {{QRect(QPoint(), size), {}}}, {}) ==
+                   preview;
+    });
+    const bool matches = worker.get();
+    QApplication::setFont(previous);
+    QApplication::processEvents();
+    require(matches, "both export paths retain the application font from capture time");
+}
+
+void cloneAfterLastCanvasDetachesUsesCurrentFont() {
+    SnowCanvasRuntime source;
+    const QRectF frame(-300, -180, 600, 360);
+    const QSize size(600, 360);
+    QImage original;
+    {
+        SnowCanvasWidget canvas(source);
+        prepare(canvas);
+        angle(canvas);
+        original = source.renderToImage(frame, size, {});
+        auto spaced = canvas.font();
+        spaced.setLetterSpacing(QFont::AbsoluteSpacing, 8.0);
+        canvas.setFont(spaced);
+        require(!original.isNull() && source.renderToImage(frame, size, {}) != original,
+                "warm the source with measurements specific to the last attached view");
+    }
+    // Rendering the source first would replace the stale measurements before cloning.
+    SnowCanvasRuntime headless;
+    SnowCanvasRuntime attached;
+    SnowCanvasWidget view(attached);
+    view.resize(size);
+    view.setClearBackgroundEnabled(false);
+    require(headless.cloneDocumentSessionFrom(source) && attached.cloneDocumentSessionFrom(source),
+            "clone the detached source into both kinds of destination");
+    require(source.renderToImage(frame, size, {}) == original,
+            "the detached source returns to the application font");
+    require(headless.renderToImage(frame, size, {}) == original,
+            "a headless clone remeasures layouts inherited from the detached canvas");
+    require(view.renderContentToImage(size) == original,
+            "a clone with a viewport measures its own font before the first paint");
+}
+
+void snapshotFontSurvivesReorientation() {
+    SnowCanvasRuntime source;
+    SnowCanvasWidget canvas(source);
+    prepare(canvas);
+    angle(canvas);
+    auto spaced = canvas.font();
+    spaced.setLetterSpacing(QFont::AbsoluteSpacing, 8.0);
+    canvas.setFont(spaced);
+    SnowCanvasRuntime restored;
+    require(restored.restoreRenderSnapshot(source.captureRenderSnapshot()), "restore custom font");
+    const QRectF frame(-300, -180, 600, 360);
+    const auto before = restored.renderToImage(frame, canvas.size(), {});
+    const auto flip = QTransform::fromScale(-1, 1);
+    for (int step = 0; step < 2; ++step)
+        require(restored.reorientDocument(flip, [] { return true; }) &&
+                    restored.renderFont() == spaced,
+                "reorienting a headless document keeps its captured font");
+    require(!before.isNull() && restored.renderToImage(frame, canvas.size(), {}) == before,
+            "two reflections preserve the original label pixels");
+}
+
+void viewsShareAngleMetricsUntilThePrimaryCanvasDetaches() {
+    SnowCanvasRuntime runtime;
+    auto primary = std::make_unique<SnowCanvasWidget>(runtime);
+    prepare(*primary);
+    primary->setClearBackgroundEnabled(false);
+    angle(*primary);
+    const auto size = primary->size();
+    const auto original = primary->renderContentToImage(size);
+    SnowCanvasWidget secondary(runtime);
+    secondary.resize(size);
+    secondary.setClearBackgroundEnabled(false);
+    secondary.show();
+    QApplication::processEvents();
+    auto font = primary->font();
+    font.setLetterSpacing(QFont::AbsoluteSpacing, 5.0);
+    primary->setFont(font);
+    const auto spaced = primary->renderContentToImage(size);
+    require(spaced != original && secondary.renderContentToImage(size) == spaced,
+            "all attached views use the same label measurements and font");
+    primary.reset();
+    require(secondary.renderContentToImage(size) == original,
+            "the remaining view takes over typography on detach");
+}
+
 void labelsOverlayUninterruptedAngleLines() {
     SnowCanvasRuntime runtime;
     SnowCanvasWidget canvas(runtime);
@@ -688,6 +956,13 @@ int main(int argc, char** argv) {
     arcAndLabelSelectAndEraseTheOwnedPair();
     equalSideCreationAndEditing();
     arcHandleAndBodyDragAtDifferentZooms();
+    restoredExportMatchesEditedAngleLabel();
+    restoredAngleIsMeasuredBeforeFirstPaint();
+    workerUsesTheCapturedPreviewFont();
+    snapshotFreezesInheritedApplicationFont();
+    cloneAfterLastCanvasDetachesUsesCurrentFont();
+    snapshotFontSurvivesReorientation();
+    viewsShareAngleMetricsUntilThePrimaryCanvasDetaches();
     labelsOverlayUninterruptedAngleLines();
     if (argc > 2 && QString::fromLocal8Bit(argv[1]) == QStringLiteral("--preview"))
         savePreview(QString::fromLocal8Bit(argv[2]));

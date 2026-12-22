@@ -438,7 +438,7 @@ void tailGesturesAndLifecycle() {
     require(QJsonDocument::fromJson(templateBytes)
                     .object()
                     .value(QStringLiteral("schemaVersion"))
-                    .toInt() == 7,
+                    .toInt() == static_cast<int>(snow_draw_template_schema_version()),
             "bubble draw templates use the current binding schema");
     SnowCanvasRuntime templated;
     SnowCanvasWidget templateCanvas(templated);

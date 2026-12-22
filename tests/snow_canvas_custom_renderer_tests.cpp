@@ -1452,6 +1452,8 @@ void filterCreationStylesPreservePeerTextDraft() {
 void freeDrawContinuationRendersOneStrokeAndActivatedEndpoint() {
     SnowCanvasRuntime canvasRuntime;
     SnowCanvasWidget canvas{canvasRuntime};
+    // Keep the real pointer out of the synthetic gesture when the window opens under it.
+    canvas.setAttribute(Qt::WA_DontShowOnScreen);
     canvas.resize(240, 200);
     canvas.show();
     QApplication::processEvents();

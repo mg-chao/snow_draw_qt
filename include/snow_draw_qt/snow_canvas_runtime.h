@@ -70,6 +70,11 @@ class SnowCanvasRuntime {
     // Cost and size depend only on current content, never on accumulated history.
     // Retains the persisted-session limit of 16 MiB for current content.
     QByteArray serializeDocumentSnapshot() const;
+    // For queued renders, freeze the document and its base font on the owning thread.
+    SnowCanvasRenderSnapshot captureRenderSnapshot() const;
+    bool restoreRenderSnapshot(const SnowCanvasRenderSnapshot& snapshot);
+    // All views share one layout. The first attached canvas supplies its font.
+    QFont renderFont() const;
     // Ask the IME to commit and finish any style or selection gesture at its current value
     // before freezing a user-requested image. Passive snapshots leave edits active.
     bool prepareForImageExport();

@@ -8,13 +8,15 @@
 #include "snow_draw_engine.h"
 #include "snow_draw_qt/snow_canvas_types.h"
 
+#include <QFont>
 #include <QPoint>
 #include <QPointF>
 #include <QRegion>
 #include <QTimer>
 #include <QVariant>
 
-class QFont;
+#include <functional>
+
 class QInputMethodEvent;
 class QKeyEvent;
 class QMouseEvent;
@@ -74,8 +76,9 @@ class SnowCanvasWidgetTextInteraction final {
         ScopedChangedViewportList changedViewports;
     };
 
-    SnowCanvasWidgetTextInteraction(QWidget& widget, SnowCanvasCursorController& cursorController);
-    void invalidateArrowTextMetrics();
+    SnowCanvasWidgetTextInteraction(QWidget& widget, SnowCanvasCursorController& cursorController,
+                                    std::function<QFont()> renderFont);
+    void invalidateTextMetrics();
     void resetDocumentRetainedState();
     snow_canvas_commands::MutationResult refreshActiveDraftMetrics(SnowRuntime runtime,
                                                                    SnowViewport viewport);
@@ -84,11 +87,8 @@ class SnowCanvasWidgetTextInteraction final {
     const SnowCanvasTextEditorSession& session() const;
     snow_canvas_commands::MutationResult
     setTextEditingBounds(const std::optional<QRectF>& bounds, SnowRuntime runtime,
-                         SnowViewport viewport, const SnowCanvasDisplayCache& displayCache,
-                         const QFont& baseFont);
+                         SnowViewport viewport, const SnowCanvasDisplayCache& displayCache);
 
-    snow_canvas_commands::MutationResult measureArrowText(SnowRuntime runtime,
-                                                          SnowViewport viewport);
     snow_canvas_commands::MutationResult measureSpeechBubbleText(SnowRuntime runtime,
                                                                  SnowViewport viewport);
     snow_canvas_commands::MutationResult measureSerialLabelLayout(SnowRuntime runtime,
@@ -98,8 +98,7 @@ class SnowCanvasWidgetTextInteraction final {
     bool hasSelectionInteraction() const;
     const SnowSceneDisplayItem* previewItem() const;
     SnowTextStyle currentTextStyle() const;
-    void renderEditorOverlay(QPainter& painter, const QFont& baseFont,
-                             const SnowCanvasDisplayCache& displayCache);
+    void renderEditorOverlay(QPainter& painter, const SnowCanvasDisplayCache& displayCache);
     StyleChangeResult applyTextStyle(SnowRuntime runtime, SnowViewport viewport,
                                      SnowCanvasDisplayCache& displayCache,
                                      const SnowTextStyle& style, std::uint32_t properties);
@@ -158,10 +157,8 @@ class SnowCanvasWidgetTextInteraction final {
     CancelResult cancel(SnowRuntime runtime, SnowViewport viewport,
                         const SnowCanvasDisplayCache& displayCache);
 
-    bool handleEditorMousePress(QMouseEvent* event, const SnowCanvasDisplayCache& displayCache,
-                                const QFont& baseFont);
-    bool handleEditorMouseMove(QMouseEvent* event, const SnowCanvasDisplayCache& displayCache,
-                               const QFont& baseFont);
+    bool handleEditorMousePress(QMouseEvent* event, const SnowCanvasDisplayCache& displayCache);
+    bool handleEditorMouseMove(QMouseEvent* event, const SnowCanvasDisplayCache& displayCache);
     bool handleEditorMouseRelease(QMouseEvent* event);
     EditorEventResult handleKeyPress(QKeyEvent* event, SnowRuntime runtime, SnowViewport viewport,
                                      bool hasViewport, SnowCanvasDisplayCache& displayCache,
@@ -169,14 +166,11 @@ class SnowCanvasWidgetTextInteraction final {
     bool handleKeyRelease(QKeyEvent* event);
     InputMethodEventResult handleInputMethodEvent(QInputMethodEvent* event, SnowRuntime runtime,
                                                   SnowViewport viewport,
-                                                  const SnowCanvasDisplayCache& displayCache,
-                                                  const QFont& baseFont);
+                                                  const SnowCanvasDisplayCache& displayCache);
     QVariant inputMethodQuery(Qt::InputMethodQuery query,
-                              const SnowCanvasDisplayCache& displayCache,
-                              const QFont& baseFont) const;
+                              const SnowCanvasDisplayCache& displayCache) const;
     QRegion setCursorFromViewPosition(const SnowCanvasDisplayCache& displayCache,
-                                      const QFont& baseFont, const QPointF& viewPosition,
-                                      bool keepSelection);
+                                      const QPointF& viewPosition, bool keepSelection);
 
   private:
     BeginResult beginSpeechBubbleTarget(SnowRuntime runtime, SnowViewport viewport,
@@ -206,13 +200,9 @@ class SnowCanvasWidgetTextInteraction final {
 
     QWidget& m_widget;
     SnowCanvasCursorController& m_cursorController;
+    std::function<QFont()> m_renderFont;
     SnowCanvasTextEditorSession m_session;
-    snow_canvas_text_measurement::NaturalTextLayoutCache m_arrowNaturalLayouts;
-    QFont m_arrowLayoutFont;
-    bool m_arrowMetricsInvalid = true;
     snow_canvas_text_measurement::BubbleTextLayoutCache m_bubbleLayouts;
-    QFont m_bubbleLayoutFont;
-    bool m_bubbleMetricsInvalid = true;
     QTimer m_caretBlinkTimer;
     QRegion m_caretUpdateRegion;
     int m_caretFlashTimeMs = 0;

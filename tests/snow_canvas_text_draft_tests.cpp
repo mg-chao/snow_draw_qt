@@ -1206,11 +1206,11 @@ void serialNumberLabelsIgnoreInheritedTextDecorations() {
 
 bool textEditorOverlayHasVisiblePixels(SnowCanvasWidgetTextInteraction& interaction,
                                        const SnowCanvasDisplayCache& displayCache,
-                                       const QFont& font, const QSize& size) {
+                                       const QSize& size) {
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     QPainter painter(&image);
-    interaction.renderEditorOverlay(painter, font, displayCache);
+    interaction.renderEditorOverlay(painter, displayCache);
     painter.end();
 
     for (int y = 0; y < image.height(); ++y) {
@@ -1225,14 +1225,12 @@ bool textEditorOverlayHasVisiblePixels(SnowCanvasWidgetTextInteraction& interact
 
 bool waitForTextEditorOverlayVisibility(SnowCanvasWidgetTextInteraction& interaction,
                                         const SnowCanvasDisplayCache& displayCache,
-                                        const QFont& font, const QSize& size, bool expectedVisible,
-                                        int timeoutMs) {
+                                        const QSize& size, bool expectedVisible, int timeoutMs) {
     QElapsedTimer elapsed;
     elapsed.start();
     do {
         QApplication::processEvents(QEventLoop::AllEvents, 5);
-        if (textEditorOverlayHasVisiblePixels(interaction, displayCache, font, size) ==
-            expectedVisible) {
+        if (textEditorOverlayHasVisiblePixels(interaction, displayCache, size) == expectedVisible) {
             return true;
         }
         QThread::msleep(1);
@@ -1241,13 +1239,13 @@ bool waitForTextEditorOverlayVisibility(SnowCanvasWidgetTextInteraction& interac
 }
 
 bool textEditorOverlayRemainsVisible(SnowCanvasWidgetTextInteraction& interaction,
-                                     const SnowCanvasDisplayCache& displayCache, const QFont& font,
-                                     const QSize& size, int durationMs) {
+                                     const SnowCanvasDisplayCache& displayCache, const QSize& size,
+                                     int durationMs) {
     QElapsedTimer elapsed;
     elapsed.start();
     while (elapsed.elapsed() < durationMs) {
         QApplication::processEvents(QEventLoop::AllEvents, 5);
-        if (!textEditorOverlayHasVisiblePixels(interaction, displayCache, font, size)) {
+        if (!textEditorOverlayHasVisiblePixels(interaction, displayCache, size)) {
             return false;
         }
         QThread::msleep(1);
@@ -1291,44 +1289,40 @@ void textEditorCaretBlinksResetsAndHonorsSystemFlashTime() {
         snow_canvas_text::newTextInfoAt(QPointF(0.0, 0.0), editorHost.font(), style);
 
     SnowCanvasCursorController cursorController(editorHost);
-    SnowCanvasWidgetTextInteraction interaction(editorHost, cursorController);
+    SnowCanvasWidgetTextInteraction interaction(editorHost, cursorController,
+                                                [&] { return editorHost.font(); });
     require(interaction.beginForElement(
                 info, displayCache, QPointF(surfaceSize.width() / 2.0, surfaceSize.height() / 2.0),
                 &style, false),
             "text caret blink test should begin an empty text edit");
-    require(textEditorOverlayHasVisiblePixels(interaction, displayCache, editorHost.font(),
-                                              surfaceSize),
+    require(textEditorOverlayHasVisiblePixels(interaction, displayCache, surfaceSize),
             "a newly activated text caret should start visible");
-    require(waitForTextEditorOverlayVisibility(interaction, displayCache, editorHost.font(),
-                                               surfaceSize, false, kVisibilityTimeoutMs),
+    require(waitForTextEditorOverlayVisibility(interaction, displayCache, surfaceSize, false,
+                                               kVisibilityTimeoutMs),
             "an active custom-painted text caret should enter its hidden blink phase");
 
     const QRegion resetRegion = interaction.setCursorFromViewPosition(
-        displayCache, editorHost.font(),
-        QPointF(surfaceSize.width() / 2.0, surfaceSize.height() / 2.0), false);
+        displayCache, QPointF(surfaceSize.width() / 2.0, surfaceSize.height() / 2.0), false);
     require(!resetRegion.isEmpty(),
             "placing the cursor at the same position should invalidate a hidden caret");
-    require(textEditorOverlayHasVisiblePixels(interaction, displayCache, editorHost.font(),
-                                              surfaceSize),
+    require(textEditorOverlayHasVisiblePixels(interaction, displayCache, surfaceSize),
             "cursor interaction should immediately restart the visible blink phase");
 
-    require(waitForTextEditorOverlayVisibility(interaction, displayCache, editorHost.font(),
-                                               surfaceSize, false, kVisibilityTimeoutMs),
+    require(waitForTextEditorOverlayVisibility(interaction, displayCache, surfaceSize, false,
+                                               kVisibilityTimeoutMs),
             "a restarted caret should continue blinking after its visible phase");
     QApplication::setCursorFlashTime(0);
     QApplication::processEvents();
-    require(textEditorOverlayHasVisiblePixels(interaction, displayCache, editorHost.font(),
-                                              surfaceSize),
+    require(textEditorOverlayHasVisiblePixels(interaction, displayCache, surfaceSize),
             "disabling system cursor flashing should immediately reveal a hidden caret");
-    require(textEditorOverlayRemainsVisible(interaction, displayCache, editorHost.font(),
-                                            surfaceSize, kFlashTimeMs * 2),
-            "a zero system cursor flash time should keep the caret steadily visible");
+    require(
+        textEditorOverlayRemainsVisible(interaction, displayCache, surfaceSize, kFlashTimeMs * 2),
+        "a zero system cursor flash time should keep the caret steadily visible");
 
     const SnowCanvasWidgetTextInteraction::CancelResult cancelResult =
         interaction.cancel(runtime.get(), viewport.get(), displayCache);
     require(cancelResult.sessionEnded, "cancel should end the blinking text edit session");
-    require(!textEditorOverlayHasVisiblePixels(interaction, displayCache, editorHost.font(),
-                                               surfaceSize),
+    require(!textEditorOverlayHasVisiblePixels(interaction, displayCache, surfaceSize),
             "ending text editing should remove the caret overlay");
 
     QApplication::setCursorFlashTime(originalFlashTimeMs);
@@ -1440,6 +1434,62 @@ bool canvasReportsInputMethodEnabled(SnowCanvasWidget& canvas) {
     QInputMethodQueryEvent event(Qt::ImEnabled);
     QApplication::sendEvent(&canvas, &event);
     return event.value(Qt::ImEnabled).toBool();
+}
+
+void secondaryViewUsesSharedFontThroughoutEditing() {
+    const QSize size(600, 360);
+    const QRectF frame(-300, -180, 600, 360);
+    enum class View { Single, Secondary, DetachPrimary };
+    const auto edit = [&](View view) {
+        SnowCanvasRuntime runtime;
+        std::unique_ptr<SnowCanvasWidget> primary;
+        if (view != View::Single)
+            primary = std::make_unique<SnowCanvasWidget>(runtime);
+        SnowCanvasWidget editor(runtime);
+        auto& fontOwner = primary ? *primary : editor;
+        const QFont original = editor.font();
+        auto spaced = original;
+        spaced.setLetterSpacing(QFont::AbsoluteSpacing, 8.0);
+        fontOwner.setFont(spaced);
+        editor.resize(size);
+        editor.setClearBackgroundEnabled(false);
+        editor.show();
+        QApplication::processEvents();
+        beginTextDraftWithContent(editor);
+        QInputMethodEvent commit;
+        commit.setCommitString(QStringLiteral("bcdefghijklm"));
+        QApplication::sendEvent(&editor, &commit);
+        const auto caret = [&] {
+            QInputMethodQueryEvent query(Qt::ImCursorRectangle | Qt::ImFont);
+            QApplication::sendEvent(&editor, &query);
+            require(query.value(Qt::ImFont).value<QFont>().letterSpacing() ==
+                        runtime.renderFont().letterSpacing(),
+                    "input method and canvas share the same letter spacing");
+            return query.value(Qt::ImCursorRectangle).toRectF();
+        };
+        const auto wide = caret();
+        fontOwner.setFont(original);
+        const auto narrow = caret();
+        require(narrow.left() < wide.left(), "a font change reflows the active draft");
+        fontOwner.setFont(spaced);
+        require(caret() == wide, "restoring the shared font restores the caret");
+        if (view == View::DetachPrimary) {
+            primary.reset();
+            require(caret() == narrow, "detaching the primary view reflows the active draft");
+            editor.setFont(spaced);
+            require(caret() == wide, "the remaining editor now supplies the font");
+        }
+        require(editor.setCanvasTool(SnowCanvasTool::Select), "commit the text draft");
+        const auto image = runtime.renderToImage(frame, size, {});
+        require(!image.isNull() && image == editor.renderContentToImage(size),
+                "the committed text matches the editing view");
+        return std::make_pair(wide, image);
+    };
+    const auto reference = edit(View::Single);
+    require(edit(View::Secondary) == reference,
+            "typing in a secondary view produces identical caret geometry and text pixels");
+    require(edit(View::DetachPrimary) == reference,
+            "the active draft survives a change of font provider");
 }
 
 void inputMethodEnablementTracksInlineTextEditing() {
@@ -1755,7 +1805,8 @@ void textEditorActivationPreservesSelectToolSelectionBox() {
 
     QWidget editorHost;
     SnowCanvasCursorController cursorController(editorHost);
-    SnowCanvasWidgetTextInteraction interaction(editorHost, cursorController);
+    SnowCanvasWidgetTextInteraction interaction(editorHost, cursorController,
+                                                [&] { return editorHost.font(); });
     const SnowCanvasWidgetTextInteraction::BeginResult beginResult = interaction.beginAt(
         runtime.get(), viewport.get(), displayCache, QPointF(300.0, 200.0), SnowTextStyle{}, false);
     require(beginResult.started, "selection box consistency test should activate text editing");
@@ -1974,7 +2025,7 @@ void textFontWheelPreservesMixedSelectionStyles() {
             "draft patch fixture should read the resized text");
     SnowCanvasDisplayCache cache;
     SnowCanvasCursorController cursor(canvas);
-    SnowCanvasWidgetTextInteraction interaction(canvas, cursor);
+    SnowCanvasWidgetTextInteraction interaction(canvas, cursor, [&] { return canvas.font(); });
     require(cache.sync(handle, inspection.get()), "draft patch fixture should refresh its cache");
     SnowCanvasTextStyle current = styles[1];
     current.fontSize = nextSize;
@@ -2309,7 +2360,8 @@ void textEditorDoesNotSynthesizeSelectionControlsWithoutEngineOverlay() {
 
     QWidget editorHost;
     SnowCanvasCursorController cursorController(editorHost);
-    SnowCanvasWidgetTextInteraction interaction(editorHost, cursorController);
+    SnowCanvasWidgetTextInteraction interaction(editorHost, cursorController,
+                                                [&] { return editorHost.font(); });
     require(
         interaction.beginForElement(*target, displayCache, QPointF(100.0, 100.0), nullptr, false),
         "canonical text selection test should begin an existing text edit");
@@ -2322,7 +2374,7 @@ void textEditorDoesNotSynthesizeSelectionControlsWithoutEngineOverlay() {
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setClipRect(image.rect());
-    interaction.renderEditorOverlay(painter, QFont(), displayCache);
+    interaction.renderEditorOverlay(painter, displayCache);
     painter.end();
 
     require(!imageRegionContainsSelectionBlue(image, image.rect()),
@@ -6217,6 +6269,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (app.arguments().contains(QStringLiteral("--text-export-only"))) {
+        secondaryViewUsesSharedFontThroughoutEditing();
         imageExportFinishesTextInputAndOutlinePreview();
         textToolInitialSelectionFrameRendersAndResizesThroughWidgetEvents(true);
         return 0;
@@ -6297,6 +6350,7 @@ int main(int argc, char** argv) {
     textEditorStylePopupInteractionPreservesDraftUntilItCloses();
     cancelingAnActiveTextDraftDoesNotCommitIt();
     inputMethodEnablementTracksInlineTextEditing();
+    secondaryViewUsesSharedFontThroughoutEditing();
     widgetPointerFlowPlansSuppressedTextCreate();
     widgetPointerFlowDispatchesShiftClickInTextToolToEngine();
     widgetPointerFlowDispatchesTextToolSelectionPressWithoutCommit();

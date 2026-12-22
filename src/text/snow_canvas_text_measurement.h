@@ -1,6 +1,7 @@
 #pragma once
 
 #include "snow_draw_engine.h"
+#include "snow_canvas_commands.h"
 #include "snow_canvas_text_layout.h"
 
 #include <QFont>
@@ -25,9 +26,28 @@ class NaturalTextLayoutCache {
     std::uint64_t measurementCount() const;
 
   private:
-    QCache<QByteArray, snow_canvas_text_layout::TextMeasuredLayout> m_layouts;
+    struct Key {
+        QString text;
+        QFont font;
+        double scale;
+        SnowTextHorizontalAlign alignment;
+
+        bool operator==(const Key& other) const {
+            return text == other.text && font == other.font && scale == other.scale &&
+                   alignment == other.alignment;
+        }
+        friend size_t qHash(const Key& key, size_t seed = 0) noexcept {
+            return qHashMulti(seed, key.text, key.font, key.scale,
+                              static_cast<quint32>(key.alignment));
+        }
+    };
+    QCache<Key, snow_canvas_text_layout::TextMeasuredLayout> m_layouts;
     std::uint64_t m_measurementCount = 0;
 };
+
+// Resolve outstanding arrow, angle and distance labels without invalidating live editor metrics.
+snow_canvas_commands::MutationResult
+measurePendingArrowText(SnowRuntime runtime, const QFont& baseFont, NaturalTextLayoutCache& cache);
 
 class BubbleTextLayoutCache {
   public:

@@ -37,6 +37,27 @@ void ClientRegistry::unregisterClient(Client* client) {
     }
 }
 
+std::optional<ClientRegistry::Canvas> ClientRegistry::primaryCanvas() const {
+    // The engine stores one set of text metrics for all views. The first canvas
+    // supplies the base font until it detaches, including for secondary views.
+    for (const auto& entry : m_clients) {
+        if (entry->client) {
+            if (auto font = entry->client->canvasFont())
+                return Canvas{entry->client, *font};
+        }
+    }
+    return std::nullopt;
+}
+
+void ClientRegistry::refreshTextMetrics() {
+    // The active draft may belong to a different view than the font provider.
+    const DetachedClients snapshot = m_clients;
+    for (const auto& entry : snapshot) {
+        if (entry->client)
+            entry->client->refreshTextMetrics();
+    }
+}
+
 ClientRegistry::DetachedClients
 ClientRegistry::detachForRuntimeReplacement(const std::function<bool()>& isCurrent) {
     const std::weak_ptr<const int> lifetime = m_lifetime;

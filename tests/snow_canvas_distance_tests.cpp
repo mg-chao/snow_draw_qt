@@ -614,8 +614,10 @@ void gesturesAndDerivedLabels() {
     require(only(restored, QStringLiteral("Text")).value(QStringLiteral("text")) ==
                 text.value(QStringLiteral("text")),
             "restoration retains distance and metric");
-    const auto image = runtime.renderToImage(QRectF(-300, -180, 600, 360), {600, 360}, {});
-    require(!image.isNull(), "distance exports through arrow renderer");
+    const QRectF frame(-300, -180, 600, 360);
+    const auto image = runtime.renderToImage(frame, canvas.size(), {});
+    require(!image.isNull() && restored.renderToImage(frame, canvas.size(), {}) == image,
+            "restored distance export matches the measured label after a stroke change");
 
     SnowCanvasRuntime clicks;
     SnowCanvasWidget second(clicks);

@@ -2198,8 +2198,7 @@ void sourceOnlyExportMatchesDocumentSamplingOnWorkers() {
         require(actual.pixelColor(size.width() - 1, size.height() / 2).alpha() == 0,
                 "source coverage must clip projected pixels outside the retained layer");
         require(diagnostics.directSourceFastPathCount == 0 &&
-                    diagnostics.fullCompositorPathCount == 0 &&
-                    diagnostics.unsynchronizedFallbackCount == 0,
+                    diagnostics.fullCompositorPathCount == 0 && diagnostics.sourceOnlyCount == 0,
                 "stateless source rendering must not count as a runtime export or fallback");
         auto worker = std::async(std::launch::async, [&] {
             return SnowCanvasRuntime::renderImageSourcesToImage(frame, size, sources);
@@ -2232,7 +2231,7 @@ void plainExportUsesDirectSourceFastPath() {
     require(output == source, "plain export fast path changed source pixels");
     require(directDiagnostics.directSourceFastPathCount == 1 &&
                 directDiagnostics.fullCompositorPathCount == 0 &&
-                directDiagnostics.unsynchronizedFallbackCount == 0,
+                directDiagnostics.sourceOnlyCount == 0,
             "plain authoritative scene did not use the direct-source export path");
 
     SnowCanvasWatermarkConfig watermark = canvas.canvasWatermarkConfig();
@@ -2253,9 +2252,12 @@ void plainExportUsesDirectSourceFastPath() {
     require(!watermarked.isNull(), "effectful export produced a null image");
     require(compositorDiagnostics.directSourceFastPathCount == 1 &&
                 compositorDiagnostics.fullCompositorPathCount == 0 &&
-                compositorDiagnostics.unsynchronizedFallbackCount == 0,
+                compositorDiagnostics.sourceOnlyCount == 0,
             "watermark-only export did not retain the direct-source path");
     require(watermarked != output, "direct-source export omitted its watermark");
+    const QRectF invalidCamera(std::numeric_limits<double>::infinity(), 0, 23, 17);
+    require(runtime.renderToImage(invalidCamera, source.size(), {}, source).isNull(),
+            "scene synchronization failure must not return an unannotated background");
     require(runtime.clearDocumentPreservingViewports() && !runtime.hasDocumentContent(),
             "cleared watermark styles and retained history must not count as document content");
 }

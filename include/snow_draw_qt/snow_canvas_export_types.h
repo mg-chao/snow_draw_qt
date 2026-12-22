@@ -1,11 +1,20 @@
 #pragma once
 
+#include <QByteArray>
+#include <QFont>
 #include <QImage>
 #include <QRectF>
 #include <QTransform>
 #include <functional>
 
 class QPainter;
+
+// In-memory handoff to an export worker. Host typography belongs to the rendering
+// environment and is deliberately absent from persisted document sessions.
+struct SnowCanvasRenderSnapshot {
+    QByteArray document;
+    QFont baseFont;
+};
 
 // Called synchronously after the backdrop and before document drawing. The transform maps
 // canvas coordinates to the painter's output-pixel coordinates. False cancels the export.

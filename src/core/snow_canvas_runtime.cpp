@@ -23,6 +23,18 @@ struct SnowCanvasRuntime::Impl {
     bool prepareForImageExport() {
         return hasThreadAccess("prepareForImageExport") && session.prepareForImageExport();
     }
+    QFont renderFont() const {
+        return session.renderFont();
+    }
+    bool restoreRenderSnapshot(const SnowCanvasRenderSnapshot& snapshot) {
+        return hasThreadAccess("restoreRenderSnapshot") && session.restoreRenderSnapshot(snapshot);
+    }
+    bool prepareArrowText() {
+        return session.prepareArrowText();
+    }
+    void fontEnvironmentChanged(snow_canvas_runtime::Client& source) {
+        session.fontEnvironmentChanged(source);
+    }
     bool reorientDocument(const QTransform& transform,
                           const std::function<bool()>& commitGeometry) {
         return session.reorientDocument(transform, commitGeometry);
@@ -62,7 +74,9 @@ struct SnowCanvasRuntime::Impl {
     }
     void registerClient(snow_canvas_runtime::Client* client);
     void unregisterClient(snow_canvas_runtime::Client* client);
-    void syncChangedViewports(SnowChangedViewportList changedViewports);
+    void syncChangedViewports(SnowChangedViewportList changedViewports,
+                              snow_canvas_runtime::TextLayoutState layout =
+                                  snow_canvas_runtime::TextLayoutState::Pending);
     void syncChangedViewportIds(const std::vector<std::uint64_t>& changedViewportIds);
     void publishHostImage(SnowChangedViewportList changed,
                           const QList<SnowCanvasBaseImageSource>& sources,
@@ -246,13 +260,14 @@ void SnowCanvasRuntime::Impl::unregisterClient(snow_canvas_runtime::Client* clie
     session.unregisterClient(client);
 }
 
-void SnowCanvasRuntime::Impl::syncChangedViewports(SnowChangedViewportList changedViewports) {
+void SnowCanvasRuntime::Impl::syncChangedViewports(SnowChangedViewportList changedViewports,
+                                                   snow_canvas_runtime::TextLayoutState layout) {
     if (!hasThreadAccess("syncChangedViewports")) {
         return;
     }
     const std::weak_ptr<const int> publicationLifetime = lifetime;
     const auto publishedEngine = session.retainHandle();
-    session.syncChangedViewports(changedViewports);
+    session.syncChangedViewports(changedViewports, layout);
     if (!publicationLifetime.expired() && session.handle() == publishedEngine.get()) {
         observeDocument();
     }
@@ -276,12 +291,12 @@ SnowCanvasRuntime::Impl::renderToImage(const QRectF& virtualSelectionRect, const
                                        const QList<CanvasExportSource>& sources,
                                        const QImage& background,
                                        const SnowCanvasExportBackgroundOverlay& backgroundOverlay) {
-    if (!hasThreadAccess("renderToImage")) {
+    if (!hasThreadAccess("renderToImage") || !session.prepareArrowText()) {
         return {};
     }
     return snow_canvas_export::renderToImage(session.handle(), virtualSelectionRect, outputSize,
                                              sources, session.smartErase().snapshot(), background,
-                                             backgroundOverlay);
+                                             backgroundOverlay, session.renderFont());
 }
 
 QImage SnowCanvasRuntime::Impl::renderTilesToImage(const QRectF& sourceFrame,
@@ -290,11 +305,11 @@ QImage SnowCanvasRuntime::Impl::renderTilesToImage(const QRectF& sourceFrame,
                                                    const QList<CanvasExportTile>& tiles,
                                                    const QList<CanvasExportSource>& sources,
                                                    const QImage& background) {
-    if (!hasThreadAccess("renderTilesToImage"))
+    if (!hasThreadAccess("renderTilesToImage") || !session.prepareArrowText())
         return {};
-    return snow_canvas_export::renderTilesToImage(session.handle(), sourceFrame, sourcePixelSize,
-                                                  outputSize, tiles, sources,
-                                                  session.smartErase().snapshot(), background);
+    return snow_canvas_export::renderTilesToImage(
+        session.handle(), sourceFrame, sourcePixelSize, outputSize, tiles, sources,
+        session.smartErase().snapshot(), background, session.renderFont());
 }
 
 SnowCanvasRuntime::SnowCanvasRuntime() : SnowCanvasRuntime(SnowCanvasRuntimeConfig{}) {}
@@ -330,6 +345,20 @@ QByteArray SnowCanvasRuntime::serializeDocumentSession() const {
 
 QByteArray SnowCanvasRuntime::serializeDocumentSnapshot() const {
     return m_impl->serializeDocumentSnapshot();
+}
+
+SnowCanvasRenderSnapshot SnowCanvasRuntime::captureRenderSnapshot() const {
+    if (!isOwnerThread())
+        return {};
+    return {serializeDocumentSnapshot(), m_impl->renderFont()};
+}
+
+bool SnowCanvasRuntime::restoreRenderSnapshot(const SnowCanvasRenderSnapshot& snapshot) {
+    return m_impl->restoreRenderSnapshot(snapshot);
+}
+
+QFont SnowCanvasRuntime::renderFont() const {
+    return isOwnerThread() ? m_impl->renderFont() : QFont();
 }
 
 QByteArray SnowCanvasRuntime::documentCheckpoint() const {
@@ -628,6 +657,15 @@ QImage SnowCanvasRuntime::renderTilesToImage(const QRectF& sourceFrame,
                                       background);
 }
 
+bool snow_canvas_runtime::Access::measureArrowText(SnowCanvasRuntime& runtime) {
+    return runtime.m_impl->prepareArrowText();
+}
+
+void snow_canvas_runtime::Access::fontEnvironmentChanged(SnowCanvasRuntime& runtime,
+                                                         Client& source) {
+    runtime.m_impl->fontEnvironmentChanged(source);
+}
+
 void snow_canvas_runtime::Access::registerClient(SnowCanvasRuntime& runtime, Client& client) {
     runtime.m_impl->registerClient(&client);
 }
@@ -646,8 +684,9 @@ void snow_canvas_runtime::Access::unregisterClient(SnowCanvasRuntime& runtime, C
 }
 
 void snow_canvas_runtime::Access::syncChangedViewports(SnowCanvasRuntime& runtime,
-                                                       SnowChangedViewportList changedViewports) {
-    runtime.m_impl->syncChangedViewports(changedViewports);
+                                                       SnowChangedViewportList changedViewports,
+                                                       TextLayoutState layout) {
+    runtime.m_impl->syncChangedViewports(changedViewports, layout);
 }
 
 void snow_canvas_runtime::Access::syncChangedViewportIds(

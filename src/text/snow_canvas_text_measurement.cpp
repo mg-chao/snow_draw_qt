@@ -34,18 +34,21 @@ snow_canvas_text_layout::TextMeasuredLayout
 NaturalTextLayoutCache::measure(const QString& text, const QFont& baseFont,
                                 const SnowSceneDisplayItem& item) {
     const auto resolution = snow_canvas_text_layout::resolveFont(baseFont, item, 1.0);
-    QByteArray key;
-    QDataStream stream(&key, QIODevice::WriteOnly);
-    stream << text << resolution.font << resolution.scale
-           << static_cast<quint32>(item.text_horizontal_align);
+    const Key key{text, resolution.font, resolution.scale, item.text_horizontal_align};
     if (const auto* cached = m_layouts.object(key)) {
         return *cached;
     }
     const auto measured = snow_canvas_text_layout::measureNaturalTextLayout(text, baseFont, item);
     ++m_measurementCount;
-    const qsizetype cost = key.size() + static_cast<qsizetype>(sizeof(measured));
+    // Pay for the variable-sized font data only on a cache miss.
+    QByteArray fontBytes;
+    QDataStream stream(&fontBytes, QIODevice::WriteOnly);
+    stream << key.font;
+    const qsizetype cost = fontBytes.size() + text.size() * qsizetype(sizeof(QChar)) +
+                           qsizetype(sizeof(key) + sizeof(measured));
     if (cost <= m_layouts.maxCost()) {
-        m_layouts.insert(key, new snow_canvas_text_layout::TextMeasuredLayout(measured), cost);
+        m_layouts.insert(key, new snow_canvas_text_layout::TextMeasuredLayout(measured),
+                         static_cast<int>(cost));
     }
     return measured;
 }
@@ -60,6 +63,48 @@ qsizetype NaturalTextLayoutCache::retainedBytes() const {
 
 std::uint64_t NaturalTextLayoutCache::measurementCount() const {
     return m_measurementCount;
+}
+
+namespace {
+struct ArrowTextMeasurementContext {
+    const QFont& font;
+    NaturalTextLayoutCache& cache;
+};
+
+std::uint8_t measureArrowLabel(void* context, const SnowSceneDisplayItem* item, double maxWidth,
+                               std::uint32_t valueChars,
+                               SnowArrowTextLayoutMetrics* metrics) noexcept {
+    try {
+        auto& [font, cache] = *static_cast<ArrowTextMeasurementContext*>(context);
+        const auto text = snow_canvas_text::textFromSceneItem(*item);
+        const auto natural = cache.measure(text, font, *item);
+        const double width = qMin(natural.layout.width(), maxWidth);
+        const auto wrapped =
+            width == natural.layout.width()
+                ? natural
+                : snow_canvas_text_layout::measureWrappedTextLayout(text, font, *item, width);
+        metrics->size = {width, wrapped.layout.height(), wrapped.content.width(),
+                         wrapped.content.height()};
+        metrics->natural_width = natural.layout.width();
+        metrics->distance_value_width =
+            valueChars == 0 ? 0.0
+                            : cache.measure(text.left(valueChars), font, *item).layout.width();
+        return 1;
+    } catch (...) {
+        // Exceptions cannot cross the C ABI. Rust discards the entire pending batch.
+        return 0;
+    }
+}
+} // namespace
+
+snow_canvas_commands::MutationResult
+measurePendingArrowText(SnowRuntime runtime, const QFont& baseFont, NaturalTextLayoutCache& cache) {
+    ArrowTextMeasurementContext context{baseFont, cache};
+    snow_canvas_commands::MutationResult result;
+    result.success =
+        snow_runtime_measure_pending_arrow_text(runtime, measureArrowLabel, &context,
+                                                result.changedViewports.outParam()) == SNOW_OK;
+    return result;
 }
 
 BubbleTextLayoutCache::BubbleTextLayoutCache(int maximumBytes)

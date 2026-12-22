@@ -322,7 +322,7 @@ bool RuntimeSession::isValid() const {
 }
 
 bool RuntimeSession::reset() {
-    if (!replaceRuntime(createRuntime(m_config))) {
+    if (!replaceRuntime(createRuntime(m_config), {})) {
         return false;
     }
     clearDrawingCachesForCurrentThread();
@@ -334,7 +334,9 @@ bool RuntimeSession::cloneDocumentSessionFrom(const RuntimeSession& source) {
         return false;
     }
 
-    return replaceRuntime(cloneRuntimeFrom(source.m_runtime.get(), m_config));
+    // Cloning copies the engine's cached layouts, even after its last view has detached.
+    return replaceRuntime(cloneRuntimeFrom(source.m_runtime.get(), m_config),
+                          {source.renderFont(), source.m_fonts.measured});
 }
 
 QByteArray RuntimeSession::serializeDocumentSession() const {
@@ -386,7 +388,66 @@ QByteArray RuntimeSession::serializeSelectedDrawTemplate() const {
 }
 
 bool RuntimeSession::restoreDocumentSession(const QByteArray& payload) {
-    return replaceRuntime(runtimeFromSerializedSession(payload, m_config));
+    return replaceRuntime(runtimeFromSerializedSession(payload, m_config), {});
+}
+
+bool RuntimeSession::restoreRenderSnapshot(const SnowCanvasRenderSnapshot& snapshot) {
+    return replaceRuntime(runtimeFromSerializedSession(snapshot.document, m_config),
+                          {snapshot.baseFont, std::nullopt});
+}
+
+QFont RuntimeSession::renderFont() const {
+    const auto canvas = m_clients.primaryCanvas();
+    auto font = canvas ? canvas->font : m_fonts.snapshot.value_or(QFont());
+    // QPainter resolves inherited properties against its paint device. Preserve
+    // the actual values even on another widget or after an application font change.
+    font.setResolveMask(QFont::AllPropertiesResolved);
+    return font;
+}
+
+void RuntimeSession::fontEnvironmentChanged(Client& source) {
+    // Qt delivers application font and font database changes to each widget.
+    // Only the primary canvas can change the shared metrics. Other views may
+    // still need to rebuild device-specific caches after a screen change.
+    const auto canvas = m_clients.primaryCanvas();
+    if (canvas && canvas->client == &source)
+        refreshTextMetrics();
+    else
+        source.refreshTextMetrics();
+}
+
+void RuntimeSession::refreshTextMetrics() {
+    m_arrowLayouts.clear();
+    m_fonts.measured.reset();
+    m_clients.refreshTextMetrics();
+}
+
+snow_canvas_commands::MutationResult
+RuntimeSession::measureArrowText(SnowRuntime runtime, RenderFonts& fonts, const QFont& font) {
+    if (fonts.measured != font) {
+        if (snow_runtime_invalidate_arrow_text_layouts(runtime) != SNOW_OK)
+            return {};
+        fonts.measured = font;
+    }
+    return snow_canvas_text_measurement::measurePendingArrowText(runtime, font, m_arrowLayouts);
+}
+
+bool RuntimeSession::prepareArrowText() {
+    if (!handle())
+        return false;
+    const auto result = measureArrowText(handle(), m_fonts, renderFont());
+    if (!result.success)
+        return false;
+    // A presentation scope collects these changes itself. Outside a scope an
+    // export or font change may also have affected existing views.
+    if (result.changedViewports.get()) {
+        const std::weak_ptr<const int> lifetime = m_lifetime;
+        const auto runtime = retainHandle();
+        m_clients.syncChangedViewports(
+            snow_canvas_changed_viewports::idsFromList(result.changedViewports.get()));
+        return !lifetime.expired() && runtime == m_runtime;
+    }
+    return true;
 }
 
 QByteArray RuntimeSession::serializeDocumentHistory() const {
@@ -394,13 +455,18 @@ QByteArray RuntimeSession::serializeDocumentHistory() const {
 }
 
 bool RuntimeSession::restoreDocumentHistory(const QByteArray& payload) {
-    return replaceRuntime(runtimeFromSerializedHistory(payload, m_config));
+    return replaceRuntime(runtimeFromSerializedHistory(payload, m_config), {});
 }
 
 bool RuntimeSession::restoreDocumentHistoryPreservingEditorStyles(const QByteArray& payload) {
     if (m_runtime.get() == nullptr || payload.isEmpty()) {
         return false;
     }
+    const auto runtime = retainHandle();
+    const std::weak_ptr<const int> lifetime = m_lifetime;
+    ScopedPresentationUpdate update(runtime.get());
+    if (!update.isActive())
+        return false;
     ScopedChangedViewportList changedViewports;
     if (snow_runtime_replace_history_with_text_layouts(
             m_runtime.get(), reinterpret_cast<const std::uint8_t*>(payload.constData()),
@@ -409,8 +475,16 @@ bool RuntimeSession::restoreDocumentHistoryPreservingEditorStyles(const QByteArr
         return false;
     }
     m_fingerprint.reset();
+    m_fonts = {};
+    m_arrowLayouts.clear();
+    const auto canvas = m_clients.primaryCanvas();
+    const bool measured = !canvas || measureArrowText(handle(), m_fonts, canvas->font).success;
+    if (!update.finish(changedViewports) || !measured)
+        return false;
     m_smartErase.reset();
-    syncChangedViewports(changedViewports.get());
+    if (lifetime.expired() || runtime != m_runtime)
+        return false;
+    syncChangedViewports(changedViewports.get(), TextLayoutState::Measured);
     return true;
 }
 
@@ -430,6 +504,8 @@ bool RuntimeSession::clearDocumentPreservingViewports() {
     }
 
     m_fingerprint.reset();
+    m_fonts = {};
+    m_arrowLayouts.clear();
     m_smartErase.reset();
     if (lifetime.expired()) {
         return false;
@@ -451,6 +527,7 @@ bool RuntimeSession::prepareForImageExport() {
 }
 
 void RuntimeSession::clearRenderState(SnowCanvasRenderCacheScope scope) {
+    m_arrowLayouts.clear();
     m_smartErase.clearCache();
     m_clients.clearRenderState();
     if (scope == SnowCanvasRenderCacheScope::RuntimeAndThread)
@@ -561,35 +638,62 @@ SnowRuntime RuntimeSession::handle() const {
 }
 
 void RuntimeSession::registerClient(Client* client) {
+    const bool firstCanvas = client && client->canvasFont() && !m_clients.primaryCanvas();
     m_clients.registerClient(client);
+    if (firstCanvas && handle())
+        prepareArrowText();
 }
 
 void RuntimeSession::unregisterClient(Client* client) {
     const std::weak_ptr<const int> lifetime = m_lifetime;
+    const auto previous = m_clients.primaryCanvas();
     m_clients.unregisterClient(client);
     m_smartErase.removeSources(client);
     if (lifetime.expired()) {
         return;
     }
     m_smartErase.sync(m_runtime.get());
+    if (lifetime.expired() || !previous || previous->client != client)
+        return;
+    // Compare providers directly. A callback may already have measured the
+    // engine with the new font while the remaining views still have old drafts.
+    if (const auto next = m_clients.primaryCanvas(); next && next->font != previous->font)
+        refreshTextMetrics();
 }
 
-void RuntimeSession::syncChangedViewports(SnowChangedViewportList changedViewports) {
+void RuntimeSession::syncChangedViewports(SnowChangedViewportList changedViewports,
+                                          TextLayoutState layout) {
     if (changedViewports == nullptr) {
         return;
     }
 
-    syncChangedViewportIds(snow_canvas_changed_viewports::idsFromList(changedViewports));
+    syncChangedViewportIds(snow_canvas_changed_viewports::idsFromList(changedViewports), layout);
 }
 
-void RuntimeSession::syncChangedViewportIds(const std::vector<std::uint64_t>& changedViewportIds) {
+void RuntimeSession::syncChangedViewportIds(std::vector<std::uint64_t> changedViewportIds,
+                                            TextLayoutState layout) {
     const std::weak_ptr<const int> lifetime = m_lifetime;
-    auto publishedViewportIds = changedViewportIds;
+    // Runtime commands (undo, redo and annotation batches)
+    // can bypass the widget's presentation scope. Merge any layout changes before
+    // a client synchronizes its display cache, even if the old bounds were culled.
+    if (layout == TextLayoutState::Pending && handle() &&
+        snow_runtime_arrow_text_count(handle()) != 0) {
+        if (const auto canvas = m_clients.primaryCanvas()) {
+            const auto measured = measureArrowText(handle(), m_fonts, canvas->font);
+            if (!measured.success) {
+                qWarning("Unable to measure canvas labels before publishing a document change");
+                return;
+            }
+            const auto ids =
+                snow_canvas_changed_viewports::idsFromList(measured.changedViewports.get());
+            changedViewportIds.insert(changedViewportIds.end(), ids.begin(), ids.end());
+        }
+    }
     m_smartErase.sync(m_runtime.get());
     if (lifetime.expired()) {
         return;
     }
-    m_clients.syncChangedViewports(std::move(publishedViewportIds));
+    m_clients.syncChangedViewports(std::move(changedViewportIds));
 }
 
 bool RuntimeSession::reorientDocument(const QTransform& transform,
@@ -603,10 +707,10 @@ bool RuntimeSession::reorientDocument(const QTransform& transform,
                                                  transform.dy(), replacement.outParam()) != SNOW_OK)
         return false;
     applyDrawingPolicy(replacement.get(), m_config);
-    return replaceRuntime(std::move(replacement), commitGeometry);
+    return replaceRuntime(std::move(replacement), {m_fonts.snapshot, std::nullopt}, commitGeometry);
 }
 
-bool RuntimeSession::replaceRuntime(ScopedRuntimeHandle replacement,
+bool RuntimeSession::replaceRuntime(ScopedRuntimeHandle replacement, RenderFonts fonts,
                                     const std::function<bool()>& commitGeometry) {
     if (replacement.get() == nullptr) {
         return false;
@@ -619,6 +723,11 @@ bool RuntimeSession::replaceRuntime(ScopedRuntimeHandle replacement,
                 replacement.get(), &*m_creationPreferences, changes.outParam()) != SNOW_OK)
             return false;
     }
+    // Measure before attaching the first viewport so no client can see the saved
+    // estimates. Headless sessions defer this work until an actual render.
+    if (const auto canvas = m_clients.primaryCanvas();
+        canvas && !measureArrowText(replacement.get(), fonts, canvas->font).success)
+        return false;
     const auto previousGeneration = m_replacementGeneration;
     if (commitGeometry &&
         (!commitGeometry() || lifetime.expired() || previousGeneration != m_replacementGeneration))
@@ -638,6 +747,7 @@ bool RuntimeSession::replaceRuntime(ScopedRuntimeHandle replacement,
         return false;
     }
     m_runtime = leaseRuntime(std::move(replacement));
+    m_fonts = std::move(fonts);
     // Imported runtimes can reuse a revision number with entirely different content.
     m_fingerprint.reset();
     const auto replacementLease = m_runtime;

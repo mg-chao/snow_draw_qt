@@ -4,6 +4,7 @@
 
 #include <QCursor>
 #include <QColor>
+#include <QFont>
 #include "snow_draw_engine.h"
 #include "snow_canvas_display_item.h"
 
@@ -26,7 +27,9 @@ class SnowCanvasCursorController final {
         return m_hostCursor.has_value();
     }
     void configureStrokeCursor(double diameter, const std::optional<QColor>& color);
-    void configureSerialNumberCursor(const SnowCanvasSceneItem* preview, double zoom = 1.0);
+    void configureSerialNumberCursor(const SnowCanvasSceneItem& preview, const QFont& font,
+                                     double zoom);
+    void clearSerialNumberCursor();
     void refreshDevicePixelRatio(qreal devicePixelRatio);
 
   private:
@@ -44,6 +47,7 @@ class SnowCanvasCursorController final {
     std::optional<QCursor> m_strokeCursor;
     std::optional<QCursor> m_eraserCursor;
     std::optional<SnowCanvasSceneItem> m_serialNumberPreview;
+    QFont m_serialNumberFont;
     QByteArray m_serialNumberCursorKey;
     double m_serialNumberZoom = 1.0;
     std::optional<QCursor> m_serialNumberCursor;

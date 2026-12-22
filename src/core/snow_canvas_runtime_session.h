@@ -3,7 +3,9 @@
 #include "snow_canvas_runtime_clients.h"
 #include "snow_canvas_smart_erase.h"
 #include "snow_canvas_ffi_handles.h"
+#include "snow_canvas_text_measurement.h"
 #include "snow_draw_engine.h"
+#include "snow_draw_qt/snow_canvas_export_types.h"
 #include "snow_draw_qt/snow_canvas_types.h"
 
 #include <QByteArray>
@@ -36,6 +38,10 @@ class RuntimeSession final {
     QByteArray documentFingerprint() const;
     QByteArray serializeSelectedDrawTemplate() const;
     bool restoreDocumentSession(const QByteArray& payload);
+    bool restoreRenderSnapshot(const SnowCanvasRenderSnapshot& snapshot);
+    QFont renderFont() const;
+    void fontEnvironmentChanged(Client& source);
+    bool prepareArrowText();
     QByteArray serializeDocumentHistory() const;
     bool restoreDocumentHistory(const QByteArray& payload);
     bool restoreDocumentHistoryPreservingEditorStyles(const QByteArray& payload);
@@ -60,12 +66,23 @@ class RuntimeSession final {
     }
     void registerClient(Client* client);
     void unregisterClient(Client* client);
-    void syncChangedViewports(SnowChangedViewportList changedViewports);
-    void syncChangedViewportIds(const std::vector<std::uint64_t>& changedViewportIds);
+    void syncChangedViewports(SnowChangedViewportList changedViewports,
+                              TextLayoutState layout = TextLayoutState::Pending);
+    void syncChangedViewportIds(std::vector<std::uint64_t> changedViewportIds,
+                                TextLayoutState layout = TextLayoutState::Pending);
 
   private:
-    bool replaceRuntime(ScopedRuntimeHandle replacement,
+    struct RenderFonts {
+        // A snapshot supplies a fallback when there is no live canvas. The engine
+        // can still hold metrics from a different, previously attached canvas.
+        std::optional<QFont> snapshot;
+        std::optional<QFont> measured;
+    };
+    void refreshTextMetrics();
+    bool replaceRuntime(ScopedRuntimeHandle replacement, RenderFonts fonts,
                         const std::function<bool()>& commitGeometry = {});
+    snow_canvas_commands::MutationResult measureArrowText(SnowRuntime runtime, RenderFonts& fonts,
+                                                          const QFont& font);
     void destroyRuntimeAsync();
 
     SnowCanvasRuntimeConfig m_config;
@@ -78,6 +95,8 @@ class RuntimeSession final {
     };
     mutable std::optional<DocumentFingerprint> m_fingerprint;
     ClientRegistry m_clients;
+    RenderFonts m_fonts;
+    snow_canvas_text_measurement::NaturalTextLayoutCache m_arrowLayouts;
     snow_canvas_smart_erase::Coordinator m_smartErase;
     std::shared_ptr<const int> m_lifetime = std::make_shared<const int>(0);
 };

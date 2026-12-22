@@ -88,7 +88,10 @@ bool SnowCanvasWidgetRuntimeBinding::detachRuntimeOwner(SnowCanvasRuntime* owner
 void SnowCanvasWidgetRuntimeBinding::syncChangedViewports(
     SnowChangedViewportList changedViewports) {
     if (m_runtimeOwner != nullptr) {
-        snow_canvas_runtime::Access::syncChangedViewports(*m_runtimeOwner, changedViewports);
+        // Widget presentation updates have already collected text metrics. Other
+        // direct widget publications only change viewport metadata or strokes.
+        snow_canvas_runtime::Access::syncChangedViewports(
+            *m_runtimeOwner, changedViewports, snow_canvas_runtime::TextLayoutState::Measured);
     }
 }
 

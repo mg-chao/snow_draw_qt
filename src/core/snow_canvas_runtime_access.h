@@ -2,8 +2,10 @@
 
 #include "snow_draw_engine.h"
 
+#include <QFont>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class SnowCanvasRuntime;
@@ -15,11 +17,17 @@ namespace snow_canvas_runtime {
 
 using RuntimeLease = std::shared_ptr<SnowRuntimeImpl>;
 
+enum class TextLayoutState { Pending, Measured };
+
 class Client {
   public:
     virtual ~Client() = default;
 
     virtual std::uint64_t runtimeViewportId() const = 0;
+    virtual std::optional<QFont> canvasFont() const {
+        return std::nullopt;
+    }
+    virtual void refreshTextMetrics() {}
     // Retained renderers can depend on a source viewport in addition to the live view.
     virtual bool observesRuntimeViewport(std::uint64_t id) const {
         return id == runtimeViewportId();
@@ -47,13 +55,16 @@ class Client {
 };
 
 struct Access {
+    static bool measureArrowText(SnowCanvasRuntime& runtime);
+    static void fontEnvironmentChanged(SnowCanvasRuntime& runtime, Client& source);
     static snow_canvas_smart_erase::Coordinator& smartErase(SnowCanvasRuntime& runtime);
     static SnowRuntime handle(const SnowCanvasRuntime& runtime);
     static RuntimeLease retainHandle(const SnowCanvasRuntime& runtime);
     static void registerClient(SnowCanvasRuntime& runtime, Client& client);
     static void unregisterClient(SnowCanvasRuntime& runtime, Client& client);
     static void syncChangedViewports(SnowCanvasRuntime& runtime,
-                                     SnowChangedViewportList changedViewports);
+                                     SnowChangedViewportList changedViewports,
+                                     TextLayoutState layout = TextLayoutState::Pending);
     static void syncChangedViewportIds(SnowCanvasRuntime& runtime,
                                        const std::vector<std::uint64_t>& changedViewportIds);
 };

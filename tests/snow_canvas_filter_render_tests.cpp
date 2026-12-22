@@ -3044,6 +3044,20 @@ void rectangleFilterOutlineIsVisibleOnlyDuringEditing() {
         requireOutline("reselecting an existing rectangle filter must restore the outline");
 
         require(canvas.undo() && canvas.resetEditingState() &&
+                    canvas.setCanvasTool(SnowCanvasTool::RectangleEraser),
+                "activate the rectangle eraser on the same backdrop");
+        startDraft();
+        requireOutline("the rectangle eraser draft must match the filter outline");
+        QApplication::sendEvent(&canvas, &escape);
+        release();
+        require(render() == baseline, "cancelling the eraser must remove its outline");
+
+        startDraft();
+        release();
+        require(runtime.selectedElementIds().isEmpty() && render() == baseline,
+                "committing the eraser must leave no selection or outline");
+
+        require(canvas.undo() && canvas.resetEditingState() &&
                     canvas.setCanvasTool(SnowCanvasTool::RectangleFilter) &&
                     canvas.setCanvasFilterStyle({SnowCanvasFilterType::SmartErase, 0.5, 1, 8},
                                                 SnowCanvasFilterStylePropertyType),

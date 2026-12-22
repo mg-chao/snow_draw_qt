@@ -53,6 +53,68 @@ void rawBuffersReturnPages() {
     }
 }
 
+void orientationsRearrangeNativePixelsExactly() {
+    for (const auto format :
+         {QImage::Format_Mono, QImage::Format_MonoLSB, QImage::Format_Indexed8,
+          QImage::Format_Grayscale16, QImage::Format_RGB888, QImage::Format_ARGB32,
+          QImage::Format_RGBA64, QImage::Format_RGBA32FPx4}) {
+        QImage source(35, 19, format);
+        source.setColorSpace(QColorSpace::SRgb);
+        if (source.depth() <= 8)
+            source.setColorTable({qRgba(13, 24, 30, 0), qRgba(41, 52, 63, 78)});
+        const auto bytes = source.depth() / 8;
+        for (int y = 0; y < source.height(); ++y) {
+            auto* row = source.scanLine(y);
+            for (qsizetype x = 0; x < source.bytesPerLine(); ++x)
+                row[x] = static_cast<uchar>((x * 17 + y * 13) % (bytes == 1 ? 2 : 256));
+        }
+        for (int turns = 0; turns < 4; ++turns) {
+            for (const int sign : {-1, 1}) {
+                const auto axes = QTransform::fromScale(sign, 1) * QTransform().rotate(turns * 90);
+                const SnowCanvasOrientation orientation(turns, sign < 0);
+                require(SnowCanvasOrientation::fromTransform(axes) == orientation &&
+                            orientation.then(orientation.inverted()).isIdentity(),
+                        "all orientations round trip and invert exactly");
+                for (int i = 0; i < 8; ++i) {
+                    const SnowCanvasOrientation next(i, i >= 4);
+                    require(orientation.then(next).matrix() == axes * next.matrix(),
+                            "composition follows Qt screen axes");
+                }
+                const auto result = snowCanvasReorientImage(source, orientation);
+                const auto size = turns % 2 == 0 ? source.size() : source.size().transposed();
+                require(result.size() == size && result.format() == format &&
+                            result.colorTable() == source.colorTable() &&
+                            result.colorSpace() == source.colorSpace(),
+                        "every signed axis permutation preserves metadata");
+                const auto matrix = QImage::trueMatrix(axes, source.width(), source.height());
+                for (int y = 0; y < source.height(); ++y) {
+                    for (int x = 0; x < source.width(); ++x) {
+                        const auto p = matrix.map(QPointF(x + 0.5, y + 0.5));
+                        if (source.depth() == 1) {
+                            require(result.pixelIndex(int(p.x()), int(p.y())) ==
+                                        source.pixelIndex(x, y),
+                                    "orientation preserves packed indices in either bit order");
+                            continue;
+                        }
+                        const auto* actual = result.constScanLine(int(p.y())) + int(p.x()) * bytes;
+                        require(std::memcmp(source.constScanLine(y) + x * bytes, actual,
+                                            static_cast<std::size_t>(bytes)) == 0,
+                                "orientation copies every native byte, including hidden colors");
+                    }
+                }
+            }
+        }
+        for (const auto axes : {SnowCanvasOrientation(1), SnowCanvasOrientation(0, true)}) {
+            int polls = 0;
+            require(snowCanvasReorientImage(source, axes, [&] { return ++polls == 3; }).isNull(),
+                    "cancelling between chunks discards partial pixels");
+        }
+    }
+    require(!SnowCanvasOrientation::fromTransform(QTransform().rotate(45)) &&
+                !SnowCanvasOrientation::fromTransform(QTransform::fromScale(1, 2)),
+            "exact orientations reject changes that would resample");
+}
+
 void imageSharingAndPaintingPreserveOwnership() {
     QImage image = snowCanvasAllocateImage(QSize(1025, 1025), QImage::Format_ARGB32_Premultiplied);
     require(!image.isNull(), "large image must allocate");
@@ -598,7 +660,7 @@ QImage nativeColorResult(const QImage& source, QImage::Format format,
     return expected;
 }
 
-void largePackedCropsMatchQt() {
+void largePackedCropsAndRotations() {
     for (const auto format : {QImage::Format_Mono, QImage::Format_MonoLSB}) {
         QImage source = snowCanvasAllocateImage({8303, 1067}, format);
         require(!source.isNull(), "packed crop fixture must allocate");
@@ -615,6 +677,15 @@ void largePackedCropsMatchQt() {
             requireEquivalent(std::move(actual), source.copy(crop),
                               "aligned and unaligned packed crops must match Qt");
         }
+        // A read-only, padded source with enough pixels for parallel tiles and partial edge bytes.
+        const QImage view(source.constBits(), 517, 513, source.bytesPerLine(), format);
+        const auto rotated = snowCanvasReorientImage(view, SnowCanvasOrientation(1));
+        require(rotated.size() == view.size().transposed() && rotated.format() == format,
+                "packed rotations retain the native format on padded input");
+        for (int y = 0; y < view.height(); ++y)
+            for (int x = 0; x < view.width(); ++x)
+                require(rotated.pixelIndex(view.height() - 1 - y, x) == view.pixelIndex(x, y),
+                        "adjacent tiles write disjoint packed pixels");
     }
 }
 
@@ -938,6 +1009,7 @@ int main() {
     rawBuffersReturnPages();
     imageSharingAndPaintingPreserveOwnership();
     imageLayoutAndInvalidSizes();
+    orientationsRearrangeNativePixelsExactly();
     monochromeImagesPreserveDefaultPalette();
     rasterOperationsPreservePixelsAndReleasePages();
     pixelArraysReleaseOriginalCapacity();
@@ -945,7 +1017,7 @@ int main() {
     colorConvertedPremultipliedRowsKeepStraightAlpha();
     borrowedRgbaRowsMatchQt();
     borrowedRgbaRowsRejectInvalidBoundsAndAliasing();
-    largePackedCropsMatchQt();
+    largePackedCropsAndRotations();
     smoothThumbnailsMatchQtAcrossSampleBoundaries();
     formatsAndAlphaBoundariesMatchQt();
     directRgba64ExpansionMatchesQt();

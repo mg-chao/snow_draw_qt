@@ -67,6 +67,7 @@ target_include_directories(snow_draw_engine_c INTERFACE
 
 add_library(snow_canvas_image STATIC
     src/rendering/snow_canvas_image.cpp
+    include/snow_draw_qt/snow_canvas_orientation.h
     include/snow_draw_qt/snow_canvas_image.h)
 target_include_directories(snow_canvas_image PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(snow_canvas_image PUBLIC Qt6::Gui $<BUILD_INTERFACE:snow_pixel_buffer>)

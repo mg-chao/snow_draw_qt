@@ -123,30 +123,41 @@ bool largeRaster(const QSize& size, QImage::Format format) {
                               (snow::memory::kMappedPixelBufferMinimum + stride - 1) / stride;
 }
 
-template <typename Work> void processChunks(qsizetype chunks, qsizetype pixels, Work work) {
+template <typename Work>
+bool processChunks(qsizetype chunks, qsizetype pixels, Work work,
+                   const std::function<bool()>& cancelled = {}) {
     // Borrow available workers instead of queuing jobs behind a calling worker.
     // At most eight bounded work items run together; no pixels survive this call.
     const int workers = static_cast<int>(std::min(
         chunks, std::min(qsizetype{8},
                          std::max(qsizetype{1}, qsizetype(QThread::idealThreadCount()) / 2))));
     if (pixels < 256 * 1024 || workers <= 1) {
-        for (qsizetype chunk = 0; chunk < chunks; ++chunk)
+        for (qsizetype chunk = 0; chunk < chunks; ++chunk) {
+            if (cancelled && cancelled())
+                return false;
             work(chunk);
-        return;
+        }
+        return true;
     }
     std::atomic<qsizetype> next{0};
     QSemaphore finished;
-    const auto consume = [&] {
+    const auto consume = [&](bool caller) {
         for (qsizetype chunk = next.fetch_add(1, std::memory_order_relaxed); chunk < chunks;
-             chunk = next.fetch_add(1, std::memory_order_relaxed))
+             chunk = next.fetch_add(1, std::memory_order_relaxed)) {
+            if (caller && cancelled && cancelled()) {
+                next.store(chunks, std::memory_order_relaxed);
+                return false;
+            }
             work(chunk);
+        }
+        return true;
     };
     int started = 0;
     QThreadPool* pool = QThreadPool::globalInstance();
     for (int worker = 1; worker < workers; ++worker) {
         try {
             if (pool->tryStart([&] {
-                    consume();
+                    consume(false);
                     finished.release();
                 }))
                 ++started;
@@ -156,8 +167,9 @@ template <typename Work> void processChunks(qsizetype chunks, qsizetype pixels, 
             break;
         }
     }
-    consume();
+    const bool complete = consume(true);
     finished.acquire(started);
+    return complete && !(cancelled && cancelled());
 }
 
 template <typename Convert>
@@ -230,69 +242,133 @@ QImage convertStrips(const QImage& source, QImage::Format format, Convert conver
     return result;
 }
 
-template <int PixelBytes>
-void transformPixels(const QImage& source, QImage& result, int a, int b, int c, int d) {
-    constexpr int kTileSize = 32;
-    const uchar* sourcePixels = source.constBits();
-    uchar* destinationPixels = result.bits();
-    const qsizetype sourceStride = source.bytesPerLine();
-    const qsizetype destinationStride = result.bytesPerLine();
-    const int offsetX = (a < 0 ? source.width() - 1 : 0) + (c < 0 ? source.height() - 1 : 0);
-    const int offsetY = (b < 0 ? source.width() - 1 : 0) + (d < 0 ? source.height() - 1 : 0);
-    const qsizetype columns = (qsizetype(source.width()) + kTileSize - 1) / kTileSize;
-    const qsizetype rows = (qsizetype(source.height()) + kTileSize - 1) / kTileSize;
-    processChunks(
-        columns * rows, qsizetype(source.width()) * source.height(), [&](qsizetype chunk) {
-            const int firstX = static_cast<int>(chunk % columns) * kTileSize;
-            const int firstY = static_cast<int>(chunk / columns) * kTileSize;
-            const int lastX = std::min(firstX + kTileSize, source.width());
-            const int lastY = std::min(firstY + kTileSize, source.height());
-            const auto copyPixel = [&](int x, int y) {
-                const int targetX = a * x + c * y + offsetX;
-                const int targetY = b * x + d * y + offsetY;
-                std::memcpy(destinationPixels + qsizetype(targetY) * destinationStride +
-                                qsizetype(targetX) * PixelBytes,
-                            sourcePixels + qsizetype(y) * sourceStride + qsizetype(x) * PixelBytes,
-                            PixelBytes);
-            };
-            if (b != 0) {
-                for (int x = firstX; x < lastX; ++x)
-                    for (int y = firstY; y < lastY; ++y)
-                        copyPixel(x, y);
-            } else {
-                for (int y = firstY; y < lastY; ++y)
-                    for (int x = firstX; x < lastX; ++x)
-                        copyPixel(x, y);
-            }
-        });
+// Assign whole destination bytes to each tile, even when pixels are packed.
+template <typename Work>
+bool processTiledRows(qsizetype width, qsizetype height, Work work,
+                      const std::function<bool()>& cancelled) {
+    constexpr qsizetype kTile = 32;
+    static_assert(kTile % 8 == 0);
+    const qsizetype columns = (width + kTile - 1) / kTile;
+    const qsizetype rows = (height + kTile - 1) / kTile;
+    return processChunks(
+        columns * rows, width * height,
+        [&](qsizetype chunk) {
+            const qsizetype firstX = chunk % columns * kTile;
+            const qsizetype firstY = chunk / columns * kTile;
+            const qsizetype lastX = std::min(firstX + kTile, width);
+            const qsizetype lastY = std::min(firstY + kTile, height);
+            for (qsizetype y = firstY; y < lastY; ++y)
+                work(y, firstX, lastX);
+        },
+        cancelled);
 }
 
-void transformPixels(const QImage& source, QImage& result, const QTransform& matrix) {
-    const int a = qRound(matrix.m11());
-    const int b = qRound(matrix.m12());
-    const int c = qRound(matrix.m21());
-    const int d = qRound(matrix.m22());
+// The destination span must be zeroed before copying set bits.
+void copyMonoPixel(const uchar* source, qsizetype x, uchar* destination, qsizetype target,
+                   int bitOrder) {
+    if (source[x / 8] & (1u << ((x & 7) ^ bitOrder)))
+        destination[target / 8] |= static_cast<uchar>(1u << ((target & 7) ^ bitOrder));
+}
+
+bool transformMonoPixels(const QImage& source, QImage& result, SnowCanvasOrientation axes,
+                         const std::function<bool()>& cancelled) {
+    const uchar* input = source.constBits();
+    uchar* output = result.bits();
+    const qsizetype inStride = source.bytesPerLine();
+    const qsizetype outStride = result.bytesPerLine();
+    const qsizetype width = result.width();
+    const qsizetype height = result.height();
+    const int bitOrder = source.format() == QImage::Format_Mono ? 7 : 0;
+    const auto matrix = axes.matrix();
+    const bool transpose = axes.swapsAxes();
+    const bool flipX = (transpose ? matrix.m21() : matrix.m11()) < 0;
+    const bool flipY = (transpose ? matrix.m12() : matrix.m22()) < 0;
+    return processTiledRows(
+        width, height,
+        [&](qsizetype y, qsizetype first, qsizetype last) {
+            uchar* dst = output + y * outStride;
+            std::memset(dst + first / 8, 0, static_cast<std::size_t>((last - first + 7) / 8));
+            const qsizetype row = flipY ? height - 1 - y : y;
+            for (qsizetype x = first; x < last; ++x) {
+                const qsizetype column = flipX ? width - 1 - x : x;
+                const auto* src = input + (transpose ? column : row) * inStride;
+                copyMonoPixel(src, transpose ? row : column, dst, x, bitOrder);
+            }
+        },
+        cancelled);
+}
+
+template <int PixelBytes>
+bool transformPixels(const QImage& source, QImage& result, SnowCanvasOrientation axes,
+                     const std::function<bool()>& cancelled) {
+    const uchar* input = source.constBits();
+    uchar* output = result.bits();
+    const qsizetype inStride = source.bytesPerLine();
+    const qsizetype outStride = result.bytesPerLine();
+    const qsizetype width = source.width();
+    const qsizetype height = source.height();
+    const auto matrix = axes.matrix();
+    if (!axes.swapsAxes()) {
+        // Preserve contiguous reads and writes for flips and half turns. Never
+        // copy padding from the source, which may have a different stride.
+        const bool flipX = matrix.m11() < 0;
+        const bool flipY = matrix.m22() < 0;
+        constexpr qsizetype kRowPixels = 16384;
+        const qsizetype spans = (width + kRowPixels - 1) / kRowPixels;
+        return processChunks(
+            height * spans, width * height,
+            [&](qsizetype chunk) {
+                const qsizetype y = chunk / spans;
+                const qsizetype first = chunk % spans * kRowPixels;
+                const qsizetype last = std::min(first + kRowPixels, width);
+                const uchar* src = input + (flipY ? height - y - 1 : y) * inStride;
+                uchar* dst = output + y * outStride;
+                if (!flipX) {
+                    std::memcpy(dst + first * PixelBytes, src + first * PixelBytes,
+                                static_cast<std::size_t>(last - first) * PixelBytes);
+                    return;
+                }
+                for (qsizetype x = first; x < last; ++x)
+                    std::memcpy(dst + x * PixelBytes, src + (width - 1 - x) * PixelBytes,
+                                PixelBytes);
+            },
+            cancelled);
+    }
+
+    // Transpose in cache-sized tiles with contiguous destination writes.
+    const bool flipX = matrix.m21() < 0;
+    const bool flipY = matrix.m12() < 0;
+    return processTiledRows(
+        height, width,
+        [&](qsizetype y, qsizetype first, qsizetype last) {
+            uchar* dst = output + y * outStride;
+            const uchar* src = input + (flipY ? width - 1 - y : y) * PixelBytes;
+            for (qsizetype x = first; x < last; ++x)
+                std::memcpy(dst + x * PixelBytes, src + (flipX ? height - 1 - x : x) * inStride,
+                            PixelBytes);
+        },
+        cancelled);
+}
+
+bool transformPixels(const QImage& source, QImage& result, SnowCanvasOrientation axes,
+                     const std::function<bool()>& cancelled) {
     switch (source.depth()) {
+    case 1:
+        return transformMonoPixels(source, result, axes, cancelled);
     case 8:
-        transformPixels<1>(source, result, a, b, c, d);
-        break;
+        return transformPixels<1>(source, result, axes, cancelled);
     case 16:
-        transformPixels<2>(source, result, a, b, c, d);
-        break;
+        return transformPixels<2>(source, result, axes, cancelled);
     case 24:
-        transformPixels<3>(source, result, a, b, c, d);
-        break;
+        return transformPixels<3>(source, result, axes, cancelled);
     case 32:
-        transformPixels<4>(source, result, a, b, c, d);
-        break;
+        return transformPixels<4>(source, result, axes, cancelled);
     case 64:
-        transformPixels<8>(source, result, a, b, c, d);
-        break;
+        return transformPixels<8>(source, result, axes, cancelled);
     case 128:
-        transformPixels<16>(source, result, a, b, c, d);
-        break;
+        return transformPixels<16>(source, result, axes, cancelled);
     default:
-        Q_UNREACHABLE();
+        return false;
     }
 }
 
@@ -937,12 +1013,9 @@ QImage snowCanvasCopyImage(const QImage& image, const QRect& rect) {
         for (int row = 0; row < available.height(); ++row) {
             const uchar* input = source + qsizetype(row) * sourceStride;
             uchar* output = destination + qsizetype(row) * destinationStride;
-            for (int column = 0; column < available.width(); ++column) {
-                const int x = available.left() + column;
-                const int target = destinationX + column;
-                if (input[x / 8] & (1u << ((x & 7) ^ bitOrder)))
-                    output[target / 8] |= static_cast<uchar>(1u << ((target & 7) ^ bitOrder));
-            }
+            for (int column = 0; column < available.width(); ++column)
+                copyMonoPixel(input, available.left() + column, output, destinationX + column,
+                              bitOrder);
         }
         return copy;
     }
@@ -1059,6 +1132,18 @@ bool snowCanvasUsesNearestNeighborForUpscaling(Qt::TransformationMode mode,
            (width > sourcePixels.width() || height > sourcePixels.height());
 }
 
+QImage snowCanvasReorientImage(const QImage& image, SnowCanvasOrientation axes,
+                               const std::function<bool()>& cancelled) {
+    if (image.isNull() || (cancelled && cancelled()))
+        return {};
+    if (axes.isIdentity())
+        return image;
+    QImage result = snowCanvasAllocateImageLike(image, axes.mapSize(image.size()));
+    if (result.isNull() || !transformPixels(image, result, axes, cancelled))
+        return {};
+    return result;
+}
+
 QImage snowCanvasTransformImage(const QImage& image, const QTransform& transform,
                                 Qt::TransformationMode mode) {
     if (image.isNull() || transform.isIdentity())
@@ -1070,12 +1155,7 @@ QImage snowCanvasTransformImage(const QImage& image, const QTransform& transform
         bounds.height() > std::numeric_limits<int>::max())
         return {};
     const QSize size(qCeil(bounds.width()), qCeil(bounds.height()));
-    const auto unit = [](qreal value) { return value == 0 || value == 1 || value == -1; };
-    const bool orthogonal = matrix.isAffine() && unit(matrix.m11()) && unit(matrix.m12()) &&
-                            unit(matrix.m21()) && unit(matrix.m22()) &&
-                            matrix.m11() * matrix.m11() + matrix.m12() * matrix.m12() == 1 &&
-                            matrix.m21() * matrix.m21() + matrix.m22() * matrix.m22() == 1 &&
-                            matrix.m11() * matrix.m21() + matrix.m12() * matrix.m22() == 0;
+    const auto orthogonal = SnowCanvasOrientation::fromTransform(matrix);
     const bool scaleTransform = matrix.type() <= QTransform::TxScale;
     const bool reflection = matrix.determinant() < 0;
     const bool nativePainterFormat = image.format() == QImage::Format_RGB32 ||
@@ -1194,12 +1274,7 @@ QImage snowCanvasTransformImage(const QImage& image, const QTransform& transform
          (mode == Qt::SmoothTransformation && qint64(image.width()) * image.height() >= (1 << 20) &&
           image.format() != QImage::Format_ARGB32 && image.format() != QImage::Format_RGBA8888));
     if (orthogonal && (!reflection || directReflection) && image.depth() % 8 == 0) {
-        QImage result = snowCanvasAllocateImage(size, image.format());
-        if (result.isNull())
-            return {};
-        copyMetadata(image, result);
-        transformPixels(image, result, matrix);
-        return result;
+        return snowCanvasReorientImage(image, *orthogonal);
     }
     // Qt's paint-based transform has a signed 16-bit coordinate domain. Tiling
     // an image outside it changes native clipping/rounding, so retain its single

@@ -33,7 +33,7 @@ class RuntimeSession final {
     QByteArray serializeDocumentSession() const;
     QByteArray serializeDocumentSnapshot() const;
     QByteArray documentCheckpoint() const;
-    QByteArray documentFingerprint(quint64 hostState) const;
+    QByteArray documentFingerprint() const;
     QByteArray serializeSelectedDrawTemplate() const;
     bool restoreDocumentSession(const QByteArray& payload);
     QByteArray serializeDocumentHistory() const;
@@ -74,7 +74,6 @@ class RuntimeSession final {
     std::uint64_t m_replacementGeneration = 0;
     struct DocumentFingerprint {
         std::uint64_t revision;
-        quint64 hostState;
         QByteArray digest;
     };
     mutable std::optional<DocumentFingerprint> m_fingerprint;

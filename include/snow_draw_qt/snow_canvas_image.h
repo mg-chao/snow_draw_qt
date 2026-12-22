@@ -2,6 +2,8 @@
 #ifndef SNOW_DRAW_QT_SNOW_CANVAS_IMAGE_H
 #define SNOW_DRAW_QT_SNOW_CANVAS_IMAGE_H
 
+#include "snow_draw_qt/snow_canvas_orientation.h"
+#include <functional>
 #include <QImage>
 #include <QColorSpace>
 #include <QTransform>
@@ -64,6 +66,11 @@
 [[nodiscard]] bool snowCanvasUsesNearestNeighborForUpscaling(Qt::TransformationMode mode,
                                                              const QSize& sourcePixels,
                                                              const QSizeF& targetPixels);
+
+// Rearrange native pixels exactly, including packed palette indices and straight alpha.
+// Cancellation is polled on the calling thread and discards partial output.
+[[nodiscard]] QImage snowCanvasReorientImage(const QImage& image, SnowCanvasOrientation axes,
+                                             const std::function<bool()>& cancelled = {});
 
 // Quarter-turn rotations use tiled pixel copies into their final storage.
 // Large smooth flips use bounded conversion chunks to retain Qt's alpha rounding.

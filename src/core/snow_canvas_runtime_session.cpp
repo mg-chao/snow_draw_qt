@@ -1,4 +1,5 @@
 #include "snow_canvas_runtime_session.h"
+#include "snow_draw_qt/snow_canvas_orientation.h"
 #include "snow_canvas_runtime_cleanup.h"
 #include "snow_draw_qt/snow_canvas_runtime.h"
 
@@ -348,21 +349,18 @@ QByteArray RuntimeSession::documentCheckpoint() const {
     return serializedRuntimeBytes(m_runtime.get(), &snow_runtime_document_checkpoint_bytes);
 }
 
-QByteArray RuntimeSession::documentFingerprint(quint64 hostState) const {
+QByteArray RuntimeSession::documentFingerprint() const {
     if (m_runtime.get() == nullptr)
         return {};
     const auto revision = snow_runtime_document_revision(m_runtime.get());
-    if (m_fingerprint && m_fingerprint->revision == revision &&
-        m_fingerprint->hostState == hostState)
+    if (m_fingerprint && m_fingerprint->revision == revision)
         return m_fingerprint->digest;
 
     const auto bytes = documentCheckpoint();
     if (bytes.isEmpty())
         return {};
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    hash.addData(bytes);
-    hash.addData(QByteArray::number(hostState));
-    m_fingerprint = DocumentFingerprint{revision, hostState, hash.result()};
+    m_fingerprint =
+        DocumentFingerprint{revision, QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)};
     return m_fingerprint->digest;
 }
 
@@ -596,20 +594,12 @@ void RuntimeSession::syncChangedViewportIds(const std::vector<std::uint64_t>& ch
 
 bool RuntimeSession::reorientDocument(const QTransform& transform,
                                       const std::function<bool()>& commitGeometry) {
-    if (!transform.isAffine() || !std::isfinite(transform.dx()) || !std::isfinite(transform.dy()))
-        return false;
-    const bool mirror = transform.determinant() < 0;
-    const int x = qRound(mirror ? -transform.m11() : transform.m11());
-    const int y = qRound(mirror ? -transform.m12() : transform.m12());
-    const uint8_t turns = x == 1 ? 0 : y == 1 ? 1 : x == -1 ? 2 : 3;
-    const QTransform axes =
-        QTransform::fromScale(mirror ? -1 : 1, 1) * QTransform().rotate(90 * turns);
-    const QTransform linear(transform.m11(), transform.m12(), transform.m21(), transform.m22(), 0,
-                            0);
-    if (!qFuzzyCompare(linear, axes))
+    const auto orientation = SnowCanvasOrientation::fromTransform(transform);
+    if (!orientation)
         return false;
     ScopedRuntimeHandle replacement;
-    if (snow_runtime_reoriented_document_session(handle(), turns, mirror, transform.dx(),
+    if (snow_runtime_reoriented_document_session(handle(), orientation->turns(),
+                                                 orientation->mirrored(), transform.dx(),
                                                  transform.dy(), replacement.outParam()) != SNOW_OK)
         return false;
     applyDrawingPolicy(replacement.get(), m_config);

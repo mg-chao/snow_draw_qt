@@ -12,6 +12,7 @@
 #include <functional>
 
 #include "snow_draw_qt/snow_canvas_export_types.h"
+#include "snow_draw_qt/snow_canvas_orientation.h"
 #include "snow_draw_qt/snow_canvas_smart_erase.h"
 #include "snow_draw_qt/snow_canvas_types.h"
 
@@ -19,7 +20,7 @@ namespace snow_canvas_runtime {
 struct Access;
 }
 
-enum class SnowCanvasStripResult { Applied, IntersectsFilter, Failed };
+enum class SnowCanvasImageEditResult { Applied, IntersectsFilter, Failed };
 enum class SnowCanvasRenderCacheScope { Runtime, RuntimeAndThread };
 
 struct SnowCanvasImageStripEdit {
@@ -28,6 +29,21 @@ struct SnowCanvasImageStripEdit {
     double dividingLine;
     double offset;
     QRectF imageBoundsAfter;
+};
+
+struct SnowOrientationRequestImpl;
+struct SnowPreparedOrientationImpl;
+
+// Detached work. A worker can prepare a private copy even after its runtime
+// has closed. Only the requesting runtime can publish a prepared result, once.
+class SnowCanvasOrientationEdit final {
+  public:
+    bool prepare();
+
+  private:
+    friend class SnowCanvasRuntime;
+    std::shared_ptr<SnowOrientationRequestImpl> m_request;
+    std::shared_ptr<SnowPreparedOrientationImpl> m_prepared;
 };
 
 class SnowCanvasRuntime {
@@ -60,8 +76,7 @@ class SnowCanvasRuntime {
     // Canonical current-document JSON bytes, not a hash or a restorable session.
     // Excludes history, editor defaults, revisions and unused trailing element slots.
     QByteArray documentCheckpoint() const;
-    // Content identity for save and export comparisons, including the host's image edits.
-    // Only the digest is retained for repeated comparisons at the same revision.
+    // Digest of documentCheckpoint(). Hosts combine this with the identity of their pixels.
     QByteArray documentFingerprint() const;
     QByteArray serializeSelectedDrawTemplate() const;
     QJsonArray selectedElementIds() const;
@@ -87,9 +102,16 @@ class SnowCanvasRuntime {
     // direction: -1 previews undo, 0 reads the current state, +1 previews redo.
     quint64 hostHistoryState(int direction = 0) const;
     // Install the prepared host raster after the engine succeeds and before observers run.
-    SnowCanvasStripResult commitHostStripEdit(quint64 state, const SnowCanvasImageStripEdit& edit,
-                                              const QList<SnowCanvasBaseImageSource>& sources,
-                                              const std::function<void()>& installRaster);
+    SnowCanvasImageEditResult commitHostStripEdit(quint64 state,
+                                                  const SnowCanvasImageStripEdit& edit,
+                                                  const QList<SnowCanvasBaseImageSource>& sources,
+                                                  const std::function<void()>& installRaster);
+    SnowCanvasOrientationEdit requestHostOrientation(quint64 state, SnowCanvasOrientation axes,
+                                                     const QRectF& bounds) const;
+    SnowCanvasOrientationEdit requestOrientationHistory(bool redo, quint64 destination) const;
+    SnowCanvasImageEditResult applyHostOrientation(const SnowCanvasOrientationEdit& edit,
+                                                   const QList<SnowCanvasBaseImageSource>& sources,
+                                                   const std::function<void()>& installRaster);
     bool travelHostStripHistory(bool redo, quint64 destination,
                                 const QList<SnowCanvasBaseImageSource>& sources,
                                 const std::function<void()>& installRaster);

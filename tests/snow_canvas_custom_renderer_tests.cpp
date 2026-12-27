@@ -1137,12 +1137,39 @@ void strokeCursorsUseNativeBitmapsAndRefreshWithStyle() {
         require(cursor.hotSpot() == QPoint(22, 22), "brush hotspot must be centered");
         requireNear(cursor.pixmap().devicePixelRatio(), dpr, "cursor must preserve display scale");
         const QImage pixels = cursor.pixmap().toImage();
-        require(pixels.pixelColor(qRound(22 * dpr), qRound(22 * dpr)) == color,
+        const int center = qRound(22 * dpr);
+        const int edge = qRound(32 * dpr);
+        require(pixels.pixelColor(center, center) == color,
                 "brush cursor fill must use the active color");
+        const QColor inside = pixels.pixelColor(edge - 1, center);
+        require(inside.red() > 200 && inside.alpha() > 230,
+                "the outline must leave the full brush radius visible");
+        const QColor outside = pixels.pixelColor(edge, center);
+        require(outside.red() == 0 && outside.alpha() > 0,
+                "the outline must start immediately outside the brush radius");
+        require(pixels.pixelColor(edge + qFloor(dpr) - 1, center).alpha() > 115 &&
+                    pixels.pixelColor(edge + qCeil(dpr), center).alpha() == 0,
+                "the brush outline must be one logical pixel wide");
+        const QCursor translucent =
+            snow_canvas_input::strokeCursor(20.0, QColor(255, 0, 0, 128), true, dpr);
+        require(translucent.pixmap().toImage().pixelColor(edge - 1, center).red() > 220,
+                "the outline must not darken translucent brush fills");
         require(pixels.pixelColor(qRound(2 * dpr), qRound(2 * dpr)).alpha() == 0,
                 "cursor corners must remain transparent");
-        require(pixels.pixelColor(qRound(38 * dpr), qRound(22 * dpr)).alpha() > 0,
+        require(pixels.pixelColor(qRound(38 * dpr), center).alpha() > 0,
                 "brush cursor must retain its crosshair arms");
+
+        const QCursor eraser =
+            snow_canvas_input::cursorForSnowCursor(SNOW_CURSOR_STYLE_ERASER, dpr);
+        const QImage eraserPixels = eraser.pixmap().toImage();
+        const int eraserCenter = qRound(eraser.hotSpot().x() * dpr);
+        const int eraserEdge = eraserCenter + qRound(8 * dpr);
+        const QColor eraserInside = eraserPixels.pixelColor(eraserEdge - 1, eraserCenter);
+        const QColor eraserOutside = eraserPixels.pixelColor(eraserEdge, eraserCenter);
+        require(eraserInside.alpha() > 0 && eraserInside.alpha() < 40,
+                "the element eraser must retain its translucent fill up to the edge");
+        require(eraserOutside.red() == 0 && eraserOutside.alpha() > 0,
+                "the element eraser outline must remain visible outside its radius");
     }
 
     SnowCanvasRuntime canvasRuntime;

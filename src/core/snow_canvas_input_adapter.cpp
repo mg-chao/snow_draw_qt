@@ -96,7 +96,8 @@ QCursor strokeCursor(double diameter, const std::optional<QColor>& color, bool c
     diameter = std::isfinite(diameter) ? std::clamp(diameter, 1.0, 1024.0) : 1.0;
     const qreal dpr =
         std::isfinite(devicePixelRatio) && devicePixelRatio > 0.0 ? devicePixelRatio : 1.0;
-    const int radius = static_cast<int>(std::ceil(diameter / 2.0 + (crosshair ? 12.0 : 2.0)));
+    const qreal brushRadius = diameter / 2.0;
+    const int radius = static_cast<int>(std::ceil(brushRadius + (crosshair ? 12.0 : 2.0)));
     const int size = radius * 2 + 1;
     QPixmap pixmap(static_cast<int>(std::ceil(size * dpr)),
                    static_cast<int>(std::ceil(size * dpr)));
@@ -106,15 +107,19 @@ QCursor strokeCursor(double diameter, const std::optional<QColor>& color, bool c
     painter.setRenderHint(QPainter::Antialiasing);
     painter.translate(radius, radius);
     const QColor outline(0, 0, 0, 140);
-    painter.setPen(QPen(outline, 1.5));
+    constexpr qreal kOutlineWidth = 1.0;
+    const qreal outlineRadius = brushRadius + kOutlineWidth / 2.0;
+    painter.setPen(QPen(outline, kOutlineWidth));
+    painter.drawEllipse(QPointF(), outlineRadius, outlineRadius);
+    painter.setPen(Qt::NoPen);
     painter.setBrush(color.value_or(QColor(255, 255, 255, 20)));
-    painter.drawEllipse(QRectF(-diameter / 2.0, -diameter / 2.0, diameter, diameter));
+    painter.drawEllipse(QPointF(), brushRadius, brushRadius);
     if (crosshair) {
         const QColor arm = color.value_or(outline);
         const int haloChannel =
             0.299 * arm.red() + 0.587 * arm.green() + 0.114 * arm.blue() > 128.0 ? 0 : 255;
         const QColor halo(haloChannel, haloChannel, haloChannel, 140);
-        const qreal inner = diameter / 2.0 + 4.0;
+        const qreal inner = brushRadius + 4.0;
         const qreal outer = inner + 6.0;
         for (const QPointF& direction :
              {QPointF(1, 0), QPointF(-1, 0), QPointF(0, 1), QPointF(0, -1)}) {

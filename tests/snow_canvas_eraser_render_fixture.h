@@ -83,6 +83,7 @@ struct RenderFixture {
     snow_canvas_renderer::SceneExecutionPlan plan;
     std::vector<SnowCanvasSceneItem> items;
     SnowCanvasCustomRenderer* renderer = nullptr;
+    SnowCanvasRenderContext::Purpose purpose = SnowCanvasRenderContext::Purpose::Widget;
     bool clearBackground = false;
     std::uint64_t revision = 0;
 
@@ -124,7 +125,7 @@ struct RenderFixture {
             QTransform(info.camera_zoom, 0, 0, info.camera_zoom,
                        info.surface_width / 2.0 - info.camera_center_x * info.camera_zoom,
                        info.surface_height / 2.0 - info.camera_center_y * info.camera_zoom),
-            dpr};
+            dpr, purpose};
         snow_canvas_renderer::SceneRenderRequest request;
         request.painter = &painter;
         request.displayInfo = &info;

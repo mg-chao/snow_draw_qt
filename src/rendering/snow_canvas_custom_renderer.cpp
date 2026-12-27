@@ -8,6 +8,12 @@ std::uint64_t SnowCanvasCustomRenderer::originalBackgroundRevision() const {
     return contentRevision();
 }
 
+bool SnowCanvasCustomRenderer::canCacheOriginalBackground(
+    SnowCanvasRenderContext::Purpose purpose) const {
+    Q_UNUSED(purpose);
+    return true;
+}
+
 QList<SnowCanvasBaseImageSource> SnowCanvasCustomRenderer::baseImageSources() const {
     return {};
 }

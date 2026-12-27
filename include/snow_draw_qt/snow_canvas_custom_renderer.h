@@ -47,6 +47,11 @@ class SnowCanvasCustomRenderer {
     // can keep eraser source tiles stable; the default follows contentRevision().
     [[nodiscard]] virtual std::uint64_t originalBackgroundRevision() const;
 
+    // Return false to bypass both reads and writes of pristine eraser tiles for
+    // a temporary backdrop. Other render purposes can still use the cached original.
+    [[nodiscard]] virtual bool
+    canCacheOriginalBackground(SnowCanvasRenderContext::Purpose purpose) const;
+
     // Shared original image layers in paint order, in canvas coordinates. Decorations,
     // annotations and temporary effect previews must not be included.
     [[nodiscard]] virtual QList<SnowCanvasBaseImageSource> baseImageSources() const;
@@ -65,7 +70,7 @@ class SnowCanvasCustomRenderer {
     virtual void clearRenderState();
 
     virtual void renderBeforeCanvas(QPainter& painter, const SnowCanvasRenderContext& context);
-    // Paint the pristine host backdrop, excluding annotation and temporary effect previews.
+    // Paint the base pixels to restore under erasers. Exclude annotations and overlays.
     // The default preserves existing custom renderers' background behavior.
     virtual void renderOriginalBackground(QPainter& painter,
                                           const SnowCanvasRenderContext& context);

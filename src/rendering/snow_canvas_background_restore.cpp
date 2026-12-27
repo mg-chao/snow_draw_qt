@@ -163,9 +163,13 @@ QImage originalBackground(const snow_canvas_renderer::SceneRenderRequest& reques
     key.sourceKind = snow_canvas_filter_tile_cache::SourceKind::Pristine;
     key.baseFont = request.painter->font();
     key.renderHints = request.painter->renderHints();
+    const bool renderHostBackground =
+        request.backgroundRenderer != nullptr && request.backgroundContext != nullptr;
     const bool cacheEnabled =
         (request.enableFilterTileCache || request.enableOriginalBackgroundCache) &&
-        key.canvasNamespace != nullptr;
+        key.canvasNamespace != nullptr &&
+        (!renderHostBackground || request.backgroundRenderer->canCacheOriginalBackground(
+                                      request.backgroundContext->purpose));
     if (cacheEnabled) {
         if (const auto retained = snow_canvas_filter_tile_cache::find(key)) {
             ++diagnostics.pristineTileHits;
@@ -195,7 +199,7 @@ QImage originalBackground(const snow_canvas_renderer::SceneRenderRequest& reques
         painter.drawImage(QRectF(0, 0, info.surface_width, info.surface_height),
                           *request.backgroundImage);
     }
-    if (request.backgroundRenderer != nullptr && request.backgroundContext != nullptr) {
+    if (renderHostBackground) {
         auto context = *request.backgroundContext;
         context.exposedRegion =
             QRegion(QRectF(physicalBounds.x() / dpr, physicalBounds.y() / dpr,

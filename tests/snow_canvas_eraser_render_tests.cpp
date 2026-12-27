@@ -108,6 +108,10 @@ class OriginalRenderer final : public SnowCanvasCustomRenderer {
     std::uint64_t originalBackgroundRevision() const override {
         return sourceRevision;
     }
+    bool canCacheOriginalBackground(SnowCanvasRenderContext::Purpose purpose) const override {
+        return !temporaryBase.isValid() ||
+               purpose == SnowCanvasRenderContext::Purpose::ContentSnapshot;
+    }
     void renderBeforeCanvas(QPainter& painter, const SnowCanvasRenderContext& context) override {
         painter.fillRect(context.viewportRect, previewColor);
     }
@@ -115,8 +119,10 @@ class OriginalRenderer final : public SnowCanvasCustomRenderer {
                                   const SnowCanvasRenderContext& context) override {
         ++calls;
         painter.setCompositionMode(QPainter::CompositionMode_Source);
-        painter.fillRect(context.viewportRect, color);
+        painter.fillRect(context.viewportRect,
+                         canCacheOriginalBackground(context.purpose) ? color : temporaryBase);
     }
+    QColor temporaryBase;
     std::uint64_t revision = 1;
     std::uint64_t sourceRevision = 1;
     int calls = 0;
@@ -157,6 +163,27 @@ void pristineCachesIgnoreAnnotationsButFollowSourceIdentity() {
     snow_canvas_filter_tile_cache::invalidateNamespace(&fixture);
     fixture.render(1, true);
     require(renderer.calls == 3, "namespace clearing must release pristine tiles");
+}
+
+void temporaryBaseEditsBypassAndPreserveThePristineCache() {
+    RenderFixture fixture({96, 80});
+    OriginalRenderer renderer;
+    fixture.renderer = &renderer;
+    fixture.background = {};
+    fixture.items.push_back(rectangle({12, 10, 64, 50}, 2));
+    const auto original = fixture.render(1, true);
+    for (const auto color : {QColor(Qt::red), QColor(Qt::transparent)}) {
+        renderer.temporaryBase = color;
+        require(fixture.render(1, true).pixel(30, 30) == qPremultiply(color.rgba()),
+                "an eraser samples each temporary base change without a global revision");
+    }
+    fixture.purpose = SnowCanvasRenderContext::Purpose::ContentSnapshot;
+    require(fixture.render(1, true) == original && renderer.calls == 3,
+            "snapshots reuse the pristine tile while the widget previews a temporary base");
+    fixture.purpose = SnowCanvasRenderContext::Purpose::Widget;
+    renderer.temporaryBase = QColor();
+    require(fixture.render(1, true) == original && renderer.calls == 3,
+            "cancel reuses the original tile without caching transient pixels");
 }
 
 void blankBackgroundsAndFailuresHaveDefinedPixels() {
@@ -218,6 +245,7 @@ int main(int argc, char** argv) {
     filtersOnEitherSideReadTheCorrectBackdrop();
     tiledPartialAndFractionalProjectionMatchFullRendering();
     pristineCachesIgnoreAnnotationsButFollowSourceIdentity();
+    temporaryBaseEditsBypassAndPreserveThePristineCache();
     blankBackgroundsAndFailuresHaveDefinedPixels();
     appendedBrushGeometryReusesChunksAndWarmMasks();
     return 0;

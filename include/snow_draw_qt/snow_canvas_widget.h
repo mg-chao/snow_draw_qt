@@ -206,6 +206,9 @@ class SnowCanvasWidget : public QWidget {
                              const QRegion& damage);
     // Repaint changed original pixels and magnifier destinations that sample them.
     void updateBaseImageContent(const QRegion& damage);
+    // Repaint a transient change behind annotations without replacing the original image.
+    // Bounds are in canvas coordinates, including portions outside the visible viewport.
+    void updateBackdrop(const QRectF& bounds);
     // Expand widget-coordinate backdrop damage through the scene's filters.
     [[nodiscard]] QRegion repaintRegionForBackdropChange(const QRegion& damage);
     [[nodiscard]] QTransform canvasToViewTransform() const;

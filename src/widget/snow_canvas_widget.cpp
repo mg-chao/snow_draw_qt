@@ -409,6 +409,7 @@ struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
     void setBaseImageSources(const QList<SnowCanvasBaseImageSource>& sources,
                              const QRegion& damage = {}, bool partialDamage = false);
     void updateBaseImageContent(const QRegion& damage);
+    void updateBackdrop(const QRectF& bounds);
     void smartEraseChanged() override {
         clearRenderState();
         widget.update();
@@ -888,7 +889,14 @@ void SnowCanvasWidget::Impl::finishTextPreview() {
 }
 
 void SnowCanvasWidget::Impl::refineText() {
-    const auto bounds = textPaintCache.takeRefinementBounds();
+    updateBackdrop(textPaintCache.takeRefinementBounds());
+}
+
+void SnowCanvasWidget::updateBackdrop(const QRectF& bounds) {
+    m_impl->updateBackdrop(bounds);
+}
+
+void SnowCanvasWidget::Impl::updateBackdrop(const QRectF& bounds) {
     if (bounds.isEmpty())
         return;
     const auto view = canvasToViewTransform();

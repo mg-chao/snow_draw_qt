@@ -51,7 +51,7 @@ class Observer final : public snow_canvas_runtime::Client {
     }
     void clearRenderState() override {}
     void resetDocumentRetainedState() override {}
-    bool resetEditingState(bool) override {
+    bool prepareForEditingReset() override {
         if (reset)
             reset();
         return true;
@@ -483,7 +483,7 @@ void nativeCursorEventsAllowOwnerDeletion() {
                      Qt::NoButton, Qt::NoModifier);
     QApplication::sendEvent(canvas, &move);
     require(canvas.isNull() && notifications == 1,
-            "native cursor dispatch inside a presentation scope must permit owner deletion");
+            "cursor publication after pointer input must permit owner deletion");
 }
 
 void nestedToolChangeSupersedesEarlierRequest() {
@@ -499,7 +499,7 @@ void nestedToolChangeSupersedesEarlierRequest() {
     });
     require(!canvas.setCanvasTool(SnowCanvasTool::Line) && nested &&
                 canvas.canvasTool() == SnowCanvasTool::Arrow,
-            "earlier tool publication must not overwrite a later Line/Arrow alias request");
+            "the nested Arrow request must supersede the earlier Line request");
 
     QObject::disconnect(&canvas, nullptr, &canvas, nullptr);
     QCursor chosenCursor;
@@ -512,7 +512,7 @@ void nestedToolChangeSupersedesEarlierRequest() {
     });
     require(!canvas.setCanvasTool(SnowCanvasTool::Line) &&
                 canvas.canvasTool() == SnowCanvasTool::FreeDraw && canvas.cursor() == chosenCursor,
-            "an earlier alias request must not overwrite a nested tool's cursor");
+            "the nested tool must retain its cursor after the outer request returns");
 }
 
 void nestedSynchronizationPreservesPendingNotifications() {

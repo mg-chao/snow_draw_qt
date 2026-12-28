@@ -152,10 +152,11 @@ bool ClientRegistry::prepareForImageExport() {
     return true;
 }
 
-bool ClientRegistry::resetEditingState() {
+bool ClientRegistry::prepareForEditingReset() {
     const DetachedClients snapshot = m_clients;
+    const std::weak_ptr<const int> lifetime = m_lifetime;
     for (const auto& entry : snapshot) {
-        if (entry->client != nullptr && !entry->client->resetEditingState(false)) {
+        if (entry->client && (!entry->client->prepareForEditingReset() || lifetime.expired())) {
             return false;
         }
     }

@@ -1370,7 +1370,7 @@ void magnifierHoverAndSelectionReuseCreationGuidesAtEveryShapeZoomAndDpr() {
             require(snow_viewport_set_active_tool_ex(runtime.get(), viewport.get(),
                                                      SNOW_ACTIVE_TOOL_SELECT,
                                                      changed.outParam()) == SNOW_OK &&
-                        snow_viewport_reset_editing_state_ex(runtime.get(), viewport.get(),
+                        snow_viewport_reset_editing_state_ex(runtime.get(), viewport.get(), false,
                                                              changed.outParam()) == SNOW_OK,
                     "prepare magnifier hover fixture");
             for (const auto position : {QPointF(100, 70), QPointF(145, 70)}) {
@@ -1458,7 +1458,7 @@ void magnifierHoverAndSelectionReuseCreationGuidesAtEveryShapeZoomAndDpr() {
                                 Handle,
                         "magnifier selection frames must retain their complete interactive border");
             }
-            require(snow_viewport_reset_editing_state_ex(runtime.get(), viewport.get(),
+            require(snow_viewport_reset_editing_state_ex(runtime.get(), viewport.get(), false,
                                                          changed.outParam()) == SNOW_OK &&
                         cache.sync(runtime.get(), viewport.get()) && cache.overlayItemCount() == 0,
                     "deselecting must remove magnifier guides from the overlay");

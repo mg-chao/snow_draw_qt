@@ -1,10 +1,6 @@
 #include "snow_canvas_interaction.h"
 
-#include "snow_canvas_cursor_controller.h"
-#include "snow_canvas_input_adapter.h"
-
 #include <QWidget>
-#include <QPointer>
 
 namespace snow_canvas_interaction {
 
@@ -12,26 +8,10 @@ bool Controller::isEnabled() const {
     return m_enabled;
 }
 
-void Controller::setEnabled(QWidget& widget, SnowCanvasCursorController& cursorController,
-                            bool enabled) {
-    if (m_enabled == enabled) {
-        return;
-    }
-
+void Controller::setEnabled(QWidget& widget, bool enabled) {
     m_enabled = enabled;
-    if (!m_enabled) {
-        clearTransientState(widget, cursorController);
-    }
-}
-
-void Controller::clearTransientState(QWidget& widget,
-                                     SnowCanvasCursorController& cursorController) {
-    const QPointer<QWidget> lifetime(&widget);
-    releasePointerCapture(widget);
-    if (!lifetime) {
-        return;
-    }
-    cursorController.clearCursor(SnowCanvasCursorLayer::CanvasTool);
+    if (!enabled)
+        releasePointerCapture(widget);
 }
 
 void Controller::releasePointerCapture(QWidget& widget) {
@@ -47,13 +27,9 @@ void Controller::syncPointerCapture(QWidget& widget, bool active) {
     }
 }
 
-void Controller::applyOutput(QWidget& widget, SnowCanvasCursorController& cursorController,
-                             const SnowInteractionOutput& output) {
-    if (!m_enabled) {
+void Controller::applyOutput(QWidget& widget, const SnowInteractionOutput& output) {
+    if (!m_enabled)
         return;
-    }
-    const QPointer<QWidget> lifetime(&widget);
-
     switch (output.capture_kind) {
     case SNOW_POINTER_CAPTURE_CAPTURE:
         if (m_capturedPointerId == 0) {
@@ -69,13 +45,6 @@ void Controller::applyOutput(QWidget& widget, SnowCanvasCursorController& cursor
     case SNOW_POINTER_CAPTURE_NO_CHANGE:
     default:
         break;
-    }
-    if (!lifetime) {
-        return;
-    }
-
-    if (output.cursor_kind == SNOW_CURSOR_SET) {
-        cursorController.setEngineCursor(output.cursor_style);
     }
 }
 

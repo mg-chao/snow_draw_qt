@@ -2,7 +2,7 @@
 #include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_draw_qt/snow_canvas_widget.h"
 #include "snow_canvas_display_item.h"
-#include "snow_canvas_input_adapter.h"
+#include "snow_canvas_cursor_renderer.h"
 #include "snow_canvas_cursor_controller.h"
 #include "snow_canvas_render_geometry.h"
 #include "snow_canvas_renderer.h"
@@ -89,7 +89,7 @@ void customCrosshairFactoryPreservesLayersAndLifecycle() {
             "canvases without a custom factory must retain the platform crosshair");
 
     int factoryCalls = 0;
-    canvas.setCrosshairCursorFactory([&](qreal dpr) {
+    canvas.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairKind) {
         ++factoryCalls;
         requireNear(dpr, canvas.devicePixelRatioF(), "factory must receive the canvas scale");
         return factoryTestCursor(dpr, Qt::white);
@@ -100,22 +100,29 @@ void customCrosshairFactoryPreservesLayersAndLifecycle() {
             "installing a factory must immediately replace an active engine crosshair");
 
     canvas.setCursorForLayer(SnowCanvasCursorLayer::Host, QCursor(Qt::CrossCursor));
-    canvas.setCursorForLayer(SnowCanvasCursorLayer::CanvasTool, QCursor(Qt::IBeamCursor));
-    require(canvas.cursor() == crosshair && factoryCalls == 1,
-            "host crosshairs must override tool updates using the cached custom cursor");
+    const QCursor plain = canvas.cursor();
+    require(plain.pixmap().width() < crosshair.pixmap().width() && factoryCalls == 2,
+            "host crosshairs use the original bitmap without the stroke");
     canvas.clearCursorForLayer(SnowCanvasCursorLayer::Host);
-    require(canvas.cursor().shape() == Qt::IBeamCursor && factoryCalls == 1,
+    require(canvas.cursor() == crosshair && factoryCalls == 2,
+            "ending a host selection must restore the cached stroke preview");
+    canvas.setCursorForLayer(SnowCanvasCursorLayer::Host, QCursor(Qt::CrossCursor));
+    canvas.setCursorForLayer(SnowCanvasCursorLayer::CanvasTool, QCursor(Qt::IBeamCursor));
+    require(canvas.cursor() == plain && factoryCalls == 2,
+            "host crosshairs must override tool updates using the cached plain cursor");
+    canvas.clearCursorForLayer(SnowCanvasCursorLayer::Host);
+    require(canvas.cursor().shape() == Qt::IBeamCursor && factoryCalls == 2,
             "clearing the host layer must restore the tool cursor without consulting the factory");
     canvas.setCursorForLayer(SnowCanvasCursorLayer::Host, QCursor(Qt::ArrowCursor));
     canvas.setCursorForLayer(SnowCanvasCursorLayer::CanvasTool, QCursor(Qt::CrossCursor));
-    require(canvas.cursor().shape() == Qt::ArrowCursor && factoryCalls == 1,
+    require(canvas.cursor().shape() == Qt::ArrowCursor && factoryCalls == 2,
             "non-crosshair host cursors must retain priority and their platform shape");
     canvas.clearCursorForLayer(SnowCanvasCursorLayer::Host);
-    require(canvas.cursor() == crosshair && factoryCalls == 1,
-            "revealing a tool crosshair must reuse the same custom cursor");
+    require(canvas.cursor() == plain && factoryCalls == 2,
+            "explicit tool crosshairs must not inherit the engine stroke");
 
     int replacementCalls = 0;
-    canvas.setCrosshairCursorFactory([&](qreal dpr) {
+    canvas.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairKind) {
         ++replacementCalls;
         return factoryTestCursor(dpr, Qt::black);
     });
@@ -136,7 +143,7 @@ void customCrosshairFactoryRefreshesHostDisplayScaleWithoutCursorChurn() {
     SnowCanvasCursorController controller(widget);
     int factoryCalls = 0;
     qreal lastScale = 0.0;
-    controller.setCrosshairCursorFactory([&](qreal dpr) {
+    controller.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairKind) {
         ++factoryCalls;
         lastScale = dpr;
         return factoryTestCursor(dpr, Qt::white);
@@ -184,12 +191,75 @@ void customCrosshairFactoryRefreshesHostDisplayScaleWithoutCursorChurn() {
     parent.setCursor(Qt::WaitCursor);
     require(widget.cursor().shape() == Qt::WaitCursor,
             "a released child must follow later changes to its parent's cursor");
-    controller.setEngineCursor(SNOW_CURSOR_STYLE_CROSSHAIR);
+    const SnowToolState tool{
+        SNOW_ACTIVE_TOOL_SHAPE, SNOW_CURSOR_STYLE_DRAWING_CROSSHAIR, 1.0, {255, 0, 0, 128}, 1};
+    auto precision = tool;
+    precision.cursor = SNOW_CURSOR_STYLE_CROSSHAIR;
+    controller.syncToolCursor(precision, 1.0, std::nullopt);
     controller.refreshDevicePixelRatio(2.0);
     require(widget.cursor().shape() == Qt::BitmapCursor,
             "engine crosshairs must still use the custom factory during DPI refresh");
     requireNear(widget.cursor().pixmap().devicePixelRatio(), 2.0,
                 "engine crosshair refresh must use the requested display scale");
+
+    controller.syncToolCursor(tool, 1.0, std::nullopt);
+    // Subtract the white outline's contribution from mixed pixels in the last row.
+    const auto redCoverage = [](QRgb pixel) { return qRed(pixel) - qGreen(pixel); };
+    for (const qreal dpr : {1.0, 1.25, 1.5, 2.0}) {
+        controller.refreshDevicePixelRatio(dpr);
+        const auto cursor = widget.cursor();
+        const auto image =
+            cursor.pixmap().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const int x = qRound((cursor.hotSpot().x() + 18) * dpr);
+        const int y = qRound((cursor.hotSpot().y() + 8) * dpr);
+        require(image.devicePixelRatio() == dpr && cursor.hotSpot() == QPoint(4, 4) &&
+                    image.pixelColor(x, y - 1) == QColor(255, 255, 255, 140) &&
+                    image.pixelColor(x, y) == QColor(255, 0, 0, 128),
+                "the white outline must not tint a translucent red stroke");
+        int red = 0;
+        for (int row = y; row < image.height(); ++row)
+            red += redCoverage(image.pixel(x, row));
+        require(qAbs(red - 128 * dpr) <= 2,
+                "fractional display scales must retain the partial last row");
+        const int changes = widget.cursorChanges;
+        controller.refreshDevicePixelRatio(dpr);
+        require(cursor == widget.cursor() && widget.cursorChanges == changes,
+                "unchanged scale must reuse the composed cursor");
+    }
+
+    const qreal scale = widget.devicePixelRatioF();
+    controller.syncToolCursor(tool, 2.0 / scale, std::nullopt);
+    const QCursor twoPixels = widget.cursor();
+    controller.syncToolCursor(tool, 2.4 / scale, std::nullopt);
+    require(widget.cursor() != twoPixels, "a fractional row changes the visible stroke");
+    controller.refreshDevicePixelRatio(2 * scale);
+    const auto scaled =
+        widget.cursor().pixmap().toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int center = qRound((widget.cursor().hotSpot().x() + 18) * 2 * scale);
+    const int top = qRound((widget.cursor().hotSpot().y() + 8) * 2 * scale);
+    require(scaled.pixelColor(center, top + 3) == QColor(255, 0, 0, 128) &&
+                qAbs(redCoverage(scaled.pixel(center, top + 4)) - 128 * 0.8) <= 2,
+            "a display change must use the latest unrounded stroke width");
+
+    const SnowToolState brush{
+        SNOW_ACTIVE_TOOL_FREE_DRAW, SNOW_CURSOR_STYLE_STROKE, 72.0, {255, 0, 0, 255}, 1};
+    controller.syncToolCursor(brush, 16, std::nullopt);
+    const QCursor capped = widget.cursor();
+    const int cappedChanges = widget.cursorChanges;
+    controller.syncToolCursor(brush, 32, std::nullopt);
+    require(capped.hotSpot() == QPoint(524, 524) && widget.cursor() == capped &&
+                widget.cursorChanges == cappedChanges,
+            "zoom above the native brush allocation limit must reuse the capped bitmap");
+
+    CursorChangeWidget window;
+    SnowCanvasCursorController topLevel(window);
+    topLevel.syncToolCursor(tool, 1, std::nullopt);
+    topLevel.clearCursor(SnowCanvasCursorLayer::CanvasTool);
+    const int released = window.cursorChanges;
+    topLevel.syncToolCursor(SnowToolState{}, 1, std::nullopt);
+    topLevel.refreshDevicePixelRatio(2);
+    require(window.cursorChanges == released,
+            "a released window must not repeatedly unset its cursor");
 }
 
 class RecordingRenderer final : public SnowCanvasCustomRenderer {
@@ -1129,10 +1199,69 @@ void rectangleStrokeStylesRenderDistinctPatterns() {
             "rounded dashed rectangle stroke should contain both ink and gaps");
 }
 
+void strokeCursorsShareCrosshairContrast() {
+    // At 2x the outer row of the crosshair halo is clear of the arm itself.
+    for (const auto& [ink, outline] : {std::pair{QColor(128, 128, 128), QColor(255, 255, 255, 140)},
+                                       std::pair{QColor(129, 129, 129, 128), QColor(0, 0, 0, 140)},
+                                       std::pair{QColor(Qt::green), QColor(0, 0, 0, 140)}}) {
+        const auto cursor = snow_canvas_cursor::strokeCursor(20.0, ink, true, 2.0);
+        const auto pixels = cursor.pixmap().toImage();
+        const int center = cursor.hotSpot().x() * 2;
+        const auto ring = pixels.pixelColor(center + 20, center);
+        const auto halo = pixels.pixelColor(center + 32, center + 1);
+        require(halo == outline && ring.rgb() == halo.rgb() && ring.alpha() > 115,
+                "brush ring and crosshair halo must contrast with the same ink");
+    }
+
+    // Only the digits can darken opaque green pixels on a transparent base.
+    const auto label = snow_canvas_cursor::crosshairWithStroke(
+        factoryTestCursor(2.0, Qt::transparent), std::nullopt, 36.0, Qt::green,
+        QApplication::font());
+    const auto image = label.pixmap().toImage();
+    int darkestGreen = 255;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const auto pixel = image.pixelColor(x, y);
+            if (pixel.alpha() == 255)
+                darkestGreen = std::min(darkestGreen, pixel.green());
+        }
+    }
+    require(darkestGreen < 128, "a bright green width label must have dark digits");
+}
+
+void transparentBrushKeepsVisibleTargetingArms() {
+    for (const qreal dpr : {1.0, 2.0}) {
+        for (const int ink : {0, 255}) {
+            const auto cursor =
+                snow_canvas_cursor::strokeCursor(20.0, QColor(ink, ink, ink, 0), true, dpr);
+            const auto pixmap = cursor.pixmap();
+            const int center = qRound(cursor.hotSpot().x() * dpr);
+            for (const int background : {0, 255}) {
+                QImage image(pixmap.size(), QImage::Format_RGB32);
+                image.setDevicePixelRatio(dpr);
+                image.fill(QColor(background, background, background));
+                QPainter painter(&image);
+                painter.drawPixmap(0, 0, pixmap);
+                painter.end();
+                require(qGray(image.pixel(center, center)) == background,
+                        "a transparent stroke must leave the brush sample transparent");
+                const int arm = center + qRound(16 * dpr);
+                int contrast = 0;
+                for (int y = center - qRound(dpr); y < center + qRound(dpr); ++y) {
+                    contrast =
+                        std::max(contrast, std::abs(qGray(image.pixel(arm, y)) - background));
+                }
+                require(contrast >= 40,
+                        "transparent brush arms must contrast with light and dark canvases");
+            }
+        }
+    }
+}
+
 void strokeCursorsUseNativeBitmapsAndRefreshWithStyle() {
     const QColor color(230, 20, 40);
     for (qreal dpr : {1.0, 1.5, 2.0}) {
-        const QCursor cursor = snow_canvas_input::strokeCursor(20.0, color, true, dpr);
+        const QCursor cursor = snow_canvas_cursor::strokeCursor(20.0, color, true, dpr);
         require(cursor.shape() == Qt::BitmapCursor, "brush cursor must be a native bitmap");
         require(cursor.hotSpot() == QPoint(22, 22), "brush hotspot must be centered");
         requireNear(cursor.pixmap().devicePixelRatio(), dpr, "cursor must preserve display scale");
@@ -1142,25 +1271,26 @@ void strokeCursorsUseNativeBitmapsAndRefreshWithStyle() {
         require(pixels.pixelColor(center, center) == color,
                 "brush cursor fill must use the active color");
         const QColor inside = pixels.pixelColor(edge - 1, center);
-        require(inside.red() > 200 && inside.alpha() > 230,
+        require(inside.red() > 200 && inside.green() < 50 && inside.alpha() > 230,
                 "the outline must leave the full brush radius visible");
         const QColor outside = pixels.pixelColor(edge, center);
-        require(outside.red() == 0 && outside.alpha() > 0,
-                "the outline must start immediately outside the brush radius");
+        require(outside.rgb() == qRgb(255, 255, 255) && outside.alpha() > 0,
+                "the white outline must start immediately outside the dark brush");
         require(pixels.pixelColor(edge + qFloor(dpr) - 1, center).alpha() > 115 &&
                     pixels.pixelColor(edge + qCeil(dpr), center).alpha() == 0,
                 "the brush outline must be one logical pixel wide");
         const QCursor translucent =
-            snow_canvas_input::strokeCursor(20.0, QColor(255, 0, 0, 128), true, dpr);
-        require(translucent.pixmap().toImage().pixelColor(edge - 1, center).red() > 220,
-                "the outline must not darken translucent brush fills");
+            snow_canvas_cursor::strokeCursor(20.0, QColor(255, 0, 0, 128), true, dpr);
+        const QColor translucentInside =
+            translucent.pixmap().toImage().pixelColor(edge - 1, center);
+        require(translucentInside.red() > 220 && translucentInside.green() < 40,
+                "the outline must not tint translucent brush fills");
         require(pixels.pixelColor(qRound(2 * dpr), qRound(2 * dpr)).alpha() == 0,
                 "cursor corners must remain transparent");
         require(pixels.pixelColor(qRound(38 * dpr), center).alpha() > 0,
                 "brush cursor must retain its crosshair arms");
 
-        const QCursor eraser =
-            snow_canvas_input::cursorForSnowCursor(SNOW_CURSOR_STYLE_ERASER, dpr);
+        const QCursor eraser = snow_canvas_cursor::standardCursor(SNOW_CURSOR_STYLE_ERASER, dpr);
         const QImage eraserPixels = eraser.pixmap().toImage();
         const int eraserCenter = qRound(eraser.hotSpot().x() * dpr);
         const int eraserEdge = eraserCenter + qRound(8 * dpr);
@@ -1522,6 +1652,13 @@ void freeDrawContinuationRendersOneStrokeAndActivatedEndpoint() {
     const QImage snapped = renderCanvas(canvas);
     require(snapped.pixelColor(120, 80) == QColor(106, 189, 252),
             "hover must render the activated blue marker at the exact endpoint");
+    require(canvas.resetEditingStatePreservingTool(), "reset while an endpoint is activated");
+    require(renderCanvas(canvas) == original, "reset must immediately remove endpoint feedback");
+    canvas.setInteractionEnabled(false);
+    require(renderCanvas(canvas) == original, "a passive canvas must stay clear of snap feedback");
+    canvas.setInteractionEnabled(true);
+    pointer(QEvent::MouseMove, QPointF(124, 82), false, true);
+    require(renderCanvas(canvas) == snapped, "new pointer input must reactivate endpoint feedback");
     pointer(QEvent::MouseMove, QPointF(145, 105), false, true);
     require(renderCanvas(canvas) == original, "moving away must clear endpoint feedback");
     style.stroke = QColor(30, 220, 50);
@@ -1552,7 +1689,7 @@ void cornerRadiusCursorMatchesTheApprovedSvg() {
     constexpr int kCursorLogicalSize = 32;
     constexpr QPoint kCursorHotSpot(3, 3);
 
-    const QCursor cursor = snow_canvas_input::cursorForSnowCursor(SNOW_CURSOR_STYLE_CORNER_RADIUS);
+    const QCursor cursor = snow_canvas_cursor::standardCursor(SNOW_CURSOR_STYLE_CORNER_RADIUS);
 
     const auto ref = snow::draw_engine::icons::cursor::CornerRadius();
     const auto metadata = adqt::icons::describeIcon(ref);
@@ -1594,7 +1731,7 @@ void cornerRadiusCursorUsesItsTargetDevicePixelRatio() {
     constexpr QPoint kCursorHotSpot(3, 3);
 
     const QCursor cursor =
-        snow_canvas_input::cursorForSnowCursor(SNOW_CURSOR_STYLE_CORNER_RADIUS, kDevicePixelRatio);
+        snow_canvas_cursor::standardCursor(SNOW_CURSOR_STYLE_CORNER_RADIUS, kDevicePixelRatio);
     const QPixmap pixmap = cursor.pixmap();
     require(pixmap.size() == QSize(64, 64),
             "corner radius cursor should use physical pixels for its target device pixel ratio");
@@ -1807,9 +1944,8 @@ void serialToolbarRoundsItsSurfaceAndShowsPointerFeedback() {
 }
 
 void rotationHandleCursorMatchesTheReferencePlatformBehavior() {
-    const QCursor hoverCursor = snow_canvas_input::cursorForSnowCursor(SNOW_CURSOR_STYLE_GRAB);
-    const QCursor draggingCursor =
-        snow_canvas_input::cursorForSnowCursor(SNOW_CURSOR_STYLE_GRABBING);
+    const QCursor hoverCursor = snow_canvas_cursor::standardCursor(SNOW_CURSOR_STYLE_GRAB);
+    const QCursor draggingCursor = snow_canvas_cursor::standardCursor(SNOW_CURSOR_STYLE_GRABBING);
 
 #ifdef Q_OS_WIN
     require(hoverCursor.shape() == Qt::PointingHandCursor,
@@ -1855,6 +1991,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (application.arguments().contains(QStringLiteral("--stroke-cursor-only"))) {
+        strokeCursorsShareCrosshairContrast();
+        transparentBrushKeepsVisibleTargetingArms();
         strokeCursorsUseNativeBitmapsAndRefreshWithStyle();
         return 0;
     }
@@ -1886,6 +2024,8 @@ int main(int argc, char** argv) {
     freeDrawContinuationRendersOneStrokeAndActivatedEndpoint();
     brushEraserCreationStylesPreserveInteractionAndPeers();
     backgroundEraserGesturesRestorePixelsAndHistory();
+    strokeCursorsShareCrosshairContrast();
+    transparentBrushKeepsVisibleTargetingArms();
     strokeCursorsUseNativeBitmapsAndRefreshWithStyle();
     customCrosshairFactoryPreservesLayersAndLifecycle();
     customCrosshairFactoryRefreshesHostDisplayScaleWithoutCursorChurn();

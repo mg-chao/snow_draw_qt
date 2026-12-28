@@ -44,7 +44,8 @@ class Client {
     virtual bool prepareForImageExport() {
         return true;
     }
-    virtual bool resetEditingState(bool restoreSelectTool) = 0;
+    // End local input and previews before the runtime clears the shared document once.
+    virtual bool prepareForEditingReset() = 0;
     // A text editor can have other visible views of the same document.
     virtual bool hasTextEffectPreview() const {
         return false;

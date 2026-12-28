@@ -661,6 +661,12 @@ if(SNOW_DRAW_QT_BUILD_TESTS)
         LABELS "unit"
     )
 
+    add_executable(snow-canvas-tool-cursor-tests tests/snow_canvas_tool_cursor_tests.cpp)
+    target_link_libraries(snow-canvas-tool-cursor-tests PRIVATE snow_draw_qt)
+    snow_shot_import_offscreen_platform(snow-canvas-tool-cursor-tests)
+    add_test(NAME snow-canvas-tool-cursor-tests COMMAND snow-canvas-tool-cursor-tests -platform offscreen)
+    set_tests_properties(snow-canvas-tool-cursor-tests PROPERTIES LABELS "unit" TIMEOUT 60)
+
     add_executable(snow-canvas-serial-number-cursor-tests tests/snow_canvas_serial_number_cursor_tests.cpp)
     target_include_directories(snow-canvas-serial-number-cursor-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
@@ -756,7 +762,9 @@ if(SNOW_DRAW_QT_BUILD_TESTS)
         LABELS "unit" TIMEOUT 30 SNOW_TEST_CROSS_PLATFORM TRUE)
     add_test(NAME snow-canvas-crosshair-factory-tests
         COMMAND snow-canvas-custom-renderer-tests --crosshair-factory-only)
-    set_tests_properties(snow-canvas-crosshair-factory-tests PROPERTIES
+    add_test(NAME snow-canvas-stroke-cursor-tests
+        COMMAND snow-canvas-custom-renderer-tests --stroke-cursor-only)
+    set_tests_properties(snow-canvas-crosshair-factory-tests snow-canvas-stroke-cursor-tests PROPERTIES
         ENVIRONMENT "${_snow_canvas_reset_qpa_environment}"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
         LABELS "unit" TIMEOUT 60)

@@ -3,6 +3,7 @@
 #include "snow_canvas_cursor_controller.h"
 #include "snow_canvas_ffi_handles.h"
 #include "snow_canvas_input_adapter.h"
+#include "snow_canvas_cursor_renderer.h"
 #include "snow_canvas_renderer.h"
 #include "snow_canvas_viewport.h"
 
@@ -144,13 +145,13 @@ void cursorMatchesPlacedPixels() {
                 if (variant != 0 && !families.isEmpty()) {
                     font.setFamily(families.at(variant % families.size()));
                 }
-                require(snow_canvas_input::serialNumberCursorKey(preview, font, 1.0) ==
-                            snow_canvas_input::serialNumberCursorKey(placed, font, 1.0),
+                require(snow_canvas_cursor::serialNumberCursorKey(preview, font, 1.0) ==
+                            snow_canvas_cursor::serialNumberCursorKey(placed, font, 1.0),
                         "preview must use the committed creation values and seed");
                 for (qreal dpr : {1.0, 1.5, 2.0}) {
                     for (double zoom : {0.75, 2.0}) {
                         const auto cursor =
-                            snow_canvas_input::serialNumberCursor(preview, font, zoom, dpr);
+                            snow_canvas_cursor::serialNumberCursor(preview, font, zoom, dpr);
                         require(cursor.shape() == Qt::BitmapCursor,
                                 "badge must be a native bitmap cursor");
                         require(cursor.pixmap().devicePixelRatio() == dpr, "cursor preserves DPI");
@@ -255,18 +256,22 @@ void controllerDpiAndSeedCaching() {
     SnowCanvasCursorController controller(widget);
     auto sharedFont = widget.font();
     sharedFont.setStretch(170);
-    controller.configureSerialNumberCursor(item, sharedFont, 1);
-    controller.setEngineCursor(SNOW_CURSOR_STYLE_SERIAL_NUMBER);
+    SnowToolState tool{SNOW_ACTIVE_TOOL_SERIAL_NUMBER, SNOW_CURSOR_STYLE_SERIAL_NUMBER, 0, {}, 0};
+    const auto sync = [&](double zoom) {
+        controller.stageSerialNumberCursor(item, sharedFont, zoom);
+        controller.syncToolCursor(tool, zoom, std::nullopt);
+    };
+    sync(1);
     const auto first = widget.cursor();
     item.center_x += 100;
     ++item.stroke_rendering_seed;
-    controller.configureSerialNumberCursor(item, sharedFont, 1);
+    sync(1);
     require(widget.cursor() == first, "architect motion ignores position-only seed changes");
     for (qreal dpr : {1.0, 1.5, 2.0}) {
         controller.refreshDevicePixelRatio(dpr);
         require(widget.cursor().pixmap().devicePixelRatio() == dpr,
                 "DPI change rebuilds native cursor");
-        const auto expected = snow_canvas_input::serialNumberCursor(item, sharedFont, 1, dpr);
+        const auto expected = snow_canvas_cursor::serialNumberCursor(item, sharedFont, 1, dpr);
         require(widget.cursor().pixmap().toImage() == expected.pixmap().toImage(),
                 "DPI changes preserve the runtime font in the serial number preview");
         const auto cached = widget.cursor();
@@ -274,16 +279,16 @@ void controllerDpiAndSeedCaching() {
         require(widget.cursor() == cached, "unchanged DPI reuses native cursor");
     }
     item.stroke_rendering_style = SNOW_STROKE_RENDERING_STYLE_ARTIST;
-    controller.configureSerialNumberCursor(item, sharedFont, 1);
+    sync(1);
     const auto rough = widget.cursor();
     ++item.stroke_rendering_seed;
-    controller.configureSerialNumberCursor(item, sharedFont, 1);
+    sync(1);
     require(widget.cursor() != rough, "rough stroke seed changes refresh the preview");
-    controller.setEngineCursor(SNOW_CURSOR_STYLE_MOVE);
-    controller.configureSerialNumberCursor(item, sharedFont, 2);
+    tool.cursor = SNOW_CURSOR_STYLE_MOVE;
+    sync(2);
     require(widget.cursor().shape() == Qt::SizeAllCursor,
             "preview updates preserve selection cursors");
-    const auto huge = snow_canvas_input::serialNumberCursor(item, widget.font(), 1e8, 2);
+    const auto huge = snow_canvas_cursor::serialNumberCursor(item, widget.font(), 1e8, 2);
     require(huge.pixmap().width() <= 2060, "extreme zoom has bounded native allocation");
 
     SnowCanvasSceneItem detached;
@@ -291,7 +296,7 @@ void controllerDpiAndSeedCaching() {
         Fixture temporary;
         detached = temporary.preview();
     }
-    require(!snow_canvas_input::serialNumberCursor(detached, widget.font(), 1).pixmap().isNull(),
+    require(!snow_canvas_cursor::serialNumberCursor(detached, widget.font(), 1).pixmap().isNull(),
             "copied preview remains valid after its runtime is destroyed");
 }
 } // namespace

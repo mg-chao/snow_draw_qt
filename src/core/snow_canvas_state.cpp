@@ -149,7 +149,7 @@ bool historyStatesEqual(const SnowHistoryState& lhs, const SnowHistoryState& rhs
 
 Changes diffSnapshots(const Snapshot& previous, const Snapshot& next) {
     return Changes{
-        previous.activeTool != next.activeTool,
+        previous.tool.active_tool != next.tool.active_tool,
         !styleToolbarStatesEqual(previous.styleToolbarState, next.styleToolbarState) ||
             !watermarkConfigsEqual(previous.watermarkConfig, next.watermarkConfig) ||
             !spotlightConfigsEqual(previous.spotlightConfig, next.spotlightConfig),
@@ -163,7 +163,7 @@ bool readSnapshot(SnowRuntime runtime, SnowViewport viewport, Snapshot* outSnaps
     }
 
     Snapshot snapshot;
-    if (snow_viewport_get_active_tool(runtime, viewport, &snapshot.activeTool) != SNOW_OK) {
+    if (snow_viewport_get_tool_state(runtime, viewport, &snapshot.tool) != SNOW_OK) {
         return false;
     }
     if (snow_viewport_get_style_toolbar_state(runtime, viewport, &snapshot.styleToolbarState) !=

@@ -1,4 +1,5 @@
 #pragma once
+#include "snow_draw_qt/snow_canvas_cursor.h"
 #include "snow_draw_qt/snow_canvas_style_edit.h"
 #include "snow_draw_qt/snow_canvas_smart_erase.h"
 
@@ -16,7 +17,6 @@
 
 #include "snow_draw_qt/snow_canvas_types.h"
 
-class QCursor;
 class QRegion;
 class QEnterEvent;
 class QEvent;
@@ -65,8 +65,7 @@ class SnowCanvasWidget : public QWidget {
 
     // Customize semantic crosshair cursors without changing the cursor layers.
     // An empty factory preserves the platform crosshair; the result is cached per display scale.
-    using CrosshairCursorFactory = std::function<QCursor(qreal devicePixelRatio)>;
-    void setCrosshairCursorFactory(CrosshairCursorFactory factory);
+    void setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory);
 
     // Apply a property patch without recording a user preference (restoration/replication).
     bool applyStyleEdit(const SnowCanvasStyleEdit& edit);
@@ -190,6 +189,9 @@ class SnowCanvasWidget : public QWidget {
 
     // Hosts handling camera gestures can request an immediate full-resolution repaint on release.
     void finishViewportGesture();
+    // Restore idle hover after the host consumed pointer events, before releasing its cursor.
+    // View coordinates outside the widget clear hover. Active tool gestures keep ownership.
+    void updatePointerHover(const QPointF& viewPosition, Qt::KeyboardModifiers modifiers);
     bool setViewportCamera(double centerX, double centerY, double zoom);
     // Clips document pixels and limits new pointer gestures to the host image bounds.
     // Existing selection controls and inline editing remain usable outside the image.

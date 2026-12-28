@@ -78,7 +78,8 @@ struct TextResizeMeasurementResult {
 MutationResult setActiveTool(SnowRuntime runtime, SnowViewport viewport, SnowActiveTool tool);
 MutationResult undo(SnowRuntime runtime);
 MutationResult redo(SnowRuntime runtime);
-MutationResult resetEditingState(SnowRuntime runtime, SnowViewport viewport);
+enum class EditingReset { SelectTool, PreserveTool };
+MutationResult resetEditingState(SnowRuntime runtime, SnowViewport viewport, EditingReset reset);
 MutationResult selectElement(SnowRuntime runtime, SnowViewport viewport, SnowElementId id);
 MutationResult clearSelection(SnowRuntime runtime, SnowViewport viewport);
 MutationResult deleteSelected(SnowRuntime runtime, SnowViewport viewport);

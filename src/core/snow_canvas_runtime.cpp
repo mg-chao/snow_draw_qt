@@ -919,8 +919,8 @@ bool SnowCanvasRuntimeEditor::erasePath(const QList<QPointF>& points, SnowCanvas
             return false;
     const auto runtime = m_impl->viewport.runtime();
     const auto viewport = m_impl->viewport.get();
-    SnowActiveTool previous{};
-    if (snow_viewport_get_active_tool(runtime, viewport, &previous) != SNOW_OK ||
+    SnowToolState previous{};
+    if (snow_viewport_get_tool_state(runtime, viewport, &previous) != SNOW_OK ||
         snow_viewport_set_surface_size(runtime, viewport, 2, 2) != SNOW_OK ||
         snow_viewport_set_camera(runtime, viewport, 1, 1, 1) != SNOW_OK)
         return false;
@@ -964,7 +964,7 @@ bool SnowCanvasRuntimeEditor::erasePath(const QList<QPointF>& points, SnowCanvas
     if (ok)
         ok = send(eventAt(points.last(), SNOW_POINTER_EVENT_UP));
     // Tool changes discard uncommitted eraser previews if an input failed.
-    const bool restored = setTool(previous);
+    const bool restored = setTool(previous.active_tool);
     return ok && restored;
 }
 bool SnowCanvasRuntimeEditor::duplicateSelected(QPointF offset) {

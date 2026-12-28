@@ -1,15 +1,14 @@
 #pragma once
 
+#include "snow_draw_qt/snow_canvas_cursor.h"
 #include "snow_draw_qt/snow_canvas_types.h"
 
-#include <QCursor>
 #include <QColor>
 #include <QFont>
 #include "snow_draw_engine.h"
 #include "snow_canvas_display_item.h"
 
 #include <optional>
-#include <functional>
 
 class QWidget;
 
@@ -19,41 +18,75 @@ class SnowCanvasCursorController final {
 
     void setCursor(SnowCanvasCursorLayer layer, const QCursor& cursor);
     void clearCursor(SnowCanvasCursorLayer layer);
-    using CrosshairCursorFactory = std::function<QCursor(qreal devicePixelRatio)>;
-    void setCrosshairCursorFactory(CrosshairCursorFactory factory);
-    void setEngineCursor(SnowCursorStyle style);
-    void setSymbolHoverCursor(std::optional<SnowCursorStyle> style);
+    void setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory);
     bool hasHostCursor() const {
         return m_hostCursor.has_value();
     }
-    void configureStrokeCursor(double diameter, const std::optional<QColor>& color);
-    void configureSerialNumberCursor(const SnowCanvasSceneItem& preview, const QFont& font,
-                                     double zoom);
+
+    // Local overrides last until the next canvas input or explicit tool selection.
+    // Publish the result together with the engine snapshot in syncToolCursor().
+    void discardToolOverride();
+    void invalidateFontMetrics();
+    void stageSerialNumberCursor(const SnowCanvasSceneItem& preview, const QFont& font,
+                                 double zoom);
     void clearSerialNumberCursor();
+    void syncToolCursor(const SnowToolState& tool, double zoom,
+                        std::optional<SnowCursorStyle> symbolHover);
     void refreshDevicePixelRatio(qreal devicePixelRatio);
 
   private:
-    std::optional<QCursor>& cursorForLayer(SnowCanvasCursorLayer layer);
+    struct Stroke {
+        double width;
+        std::optional<QColor> color;
+        bool operator!=(const Stroke& other) const {
+            return width != other.width || color != other.color;
+        }
+    };
+    struct BrushCursor {
+        Stroke stroke;
+        QCursor cursor;
+    };
+    struct CrosshairPreview {
+        Stroke stroke;
+        std::optional<qreal> height;
+        QCursor cursor;
+    };
+
+    struct SerialNumberPreview {
+        SnowCanvasSceneItem item;
+        QFont font;
+        double zoom;
+        QByteArray key;
+    };
+    struct CrosshairCache {
+        std::optional<QCursor> plain;
+        std::optional<QCursor> previewBase;
+        std::optional<CrosshairPreview> preview;
+    };
+    // All rasterized cursors have the same display-scale lifetime.
+    struct CursorCache {
+        qreal devicePixelRatio = 0.0;
+        CrosshairCache crosshairs;
+        std::optional<BrushCursor> brush;
+        std::optional<QCursor> eraser;
+        std::optional<QCursor> cornerRadius;
+        std::optional<QCursor> serialNumber;
+    };
+
     void applyResolvedCursor(qreal devicePixelRatio);
-    void applyResolvedCursorToWidget(const QCursor& cursor, qreal devicePixelRatio);
-    void setEngineCursor(SnowCursorStyle style, qreal devicePixelRatio);
+    std::optional<QCursor> resolvedCursor();
+    QCursor engineCursor(SnowCursorStyle style);
+    QCursor plainCursor(const QCursor& cursor);
+    QCursor drawingCrosshair();
 
     QWidget& m_widget;
-    std::optional<SnowCursorStyle> m_engineCursorStyle;
-    std::optional<SnowCursorStyle> m_symbolHoverCursor;
-    double m_strokeDiameter = 2.0;
-    std::optional<QColor> m_strokeColor;
-    qreal m_cursorDevicePixelRatio = 0.0;
-    std::optional<QCursor> m_strokeCursor;
-    std::optional<QCursor> m_eraserCursor;
-    std::optional<SnowCanvasSceneItem> m_serialNumberPreview;
-    QFont m_serialNumberFont;
-    QByteArray m_serialNumberCursorKey;
-    double m_serialNumberZoom = 1.0;
-    std::optional<QCursor> m_serialNumberCursor;
-    std::optional<QCursor> m_canvasToolCursor;
+    bool m_ownsWidgetCursor = false;
     std::optional<QCursor> m_hostCursor;
-    CrosshairCursorFactory m_crosshairCursorFactory;
-    std::optional<QCursor> m_crosshairCursor;
-    qreal m_crosshairCursorDevicePixelRatio = 0.0;
+    std::optional<QCursor> m_toolOverride;
+    SnowCursorStyle m_toolCursor = SNOW_CURSOR_STYLE_DEFAULT;
+    Stroke m_stroke{0.0, std::nullopt};
+    double m_zoom = 1.0;
+    std::optional<SerialNumberPreview> m_serialNumberPreview;
+    SnowCanvasCrosshairCursorFactory m_crosshairCursorFactory;
+    CursorCache m_cache;
 };

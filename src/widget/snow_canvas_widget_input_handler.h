@@ -9,7 +9,6 @@
 
 class QEvent;
 class QWidget;
-class SnowCanvasCursorController;
 
 class SnowCanvasWidgetInputHandler final {
   public:
@@ -35,11 +34,10 @@ class SnowCanvasWidgetInputHandler final {
         ProcessResult process;
     };
 
-    SnowCanvasWidgetInputHandler(QWidget& widget, SnowCanvasCursorController& cursorController);
+    explicit SnowCanvasWidgetInputHandler(QWidget& widget);
 
     bool interactionEnabled() const;
     void setInteractionEnabled(bool enabled);
-    void clearTransientState();
     void syncPointerCapture(bool active);
 
     ProcessResult process(const Context& context, const SnowInputEvent& event);
@@ -48,6 +46,5 @@ class SnowCanvasWidgetInputHandler final {
 
   private:
     QWidget& m_widget;
-    SnowCanvasCursorController& m_cursorController;
     snow_canvas_interaction::Controller m_interaction;
 };

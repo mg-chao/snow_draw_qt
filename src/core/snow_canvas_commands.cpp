@@ -80,13 +80,14 @@ MutationResult redo(SnowRuntime runtime) {
     return result;
 }
 
-MutationResult resetEditingState(SnowRuntime runtime, SnowViewport viewport) {
+MutationResult resetEditingState(SnowRuntime runtime, SnowViewport viewport, EditingReset reset) {
     MutationResult result;
     if (!hasViewport(runtime, viewport)) {
         return result;
     }
-    result.success = snow_viewport_reset_editing_state_ex(
-                         runtime, viewport, result.changedViewports.outParam()) == SNOW_OK;
+    result.success =
+        snow_viewport_reset_editing_state_ex(runtime, viewport, reset == EditingReset::PreserveTool,
+                                             result.changedViewports.outParam()) == SNOW_OK;
     return result;
 }
 

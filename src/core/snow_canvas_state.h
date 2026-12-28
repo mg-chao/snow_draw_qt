@@ -5,7 +5,7 @@
 namespace snow_canvas_state {
 
 struct Snapshot {
-    SnowActiveTool activeTool = SNOW_ACTIVE_TOOL_SHAPE;
+    SnowToolState tool{SNOW_ACTIVE_TOOL_SHAPE, SNOW_CURSOR_STYLE_DEFAULT, 0.0, {}, 0};
     SnowStyleToolbarState styleToolbarState{};
     SnowWatermarkConfig watermarkConfig{};
     SnowSpotlightConfig spotlightConfig{};

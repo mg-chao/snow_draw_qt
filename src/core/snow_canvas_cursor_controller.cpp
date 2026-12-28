@@ -1,167 +1,174 @@
 #include "snow_canvas_cursor_controller.h"
 
 #include <QWidget>
-#include "snow_canvas_input_adapter.h"
+#include "snow_canvas_cursor_renderer.h"
+#include "snow_canvas_type_conversions.h"
 
-#include <algorithm>
 #include <cmath>
 #include <utility>
 
 SnowCanvasCursorController::SnowCanvasCursorController(QWidget& widget) : m_widget(widget) {}
 
 void SnowCanvasCursorController::setCursor(SnowCanvasCursorLayer layer, const QCursor& cursor) {
-    if (layer == SnowCanvasCursorLayer::CanvasTool) {
-        m_engineCursorStyle.reset();
+    if (layer == SnowCanvasCursorLayer::Host) {
+        m_hostCursor = cursor;
+    } else {
+        m_toolOverride = cursor;
     }
-    cursorForLayer(layer) = cursor;
     applyResolvedCursor(m_widget.devicePixelRatioF());
 }
 
 void SnowCanvasCursorController::clearCursor(SnowCanvasCursorLayer layer) {
-    if (layer == SnowCanvasCursorLayer::CanvasTool) {
-        m_engineCursorStyle.reset();
+    if (layer == SnowCanvasCursorLayer::Host) {
+        m_hostCursor.reset();
+    } else {
+        discardToolOverride();
+        m_toolCursor = SNOW_CURSOR_STYLE_DEFAULT;
         clearSerialNumberCursor();
     }
-    cursorForLayer(layer).reset();
     applyResolvedCursor(m_widget.devicePixelRatioF());
 }
 
-void SnowCanvasCursorController::setCrosshairCursorFactory(CrosshairCursorFactory factory) {
+void SnowCanvasCursorController::setCrosshairCursorFactory(
+    SnowCanvasCrosshairCursorFactory factory) {
     m_crosshairCursorFactory = std::move(factory);
-    m_crosshairCursor.reset();
+    m_cache.crosshairs = {};
     applyResolvedCursor(m_widget.devicePixelRatioF());
 }
 
-std::optional<QCursor>& SnowCanvasCursorController::cursorForLayer(SnowCanvasCursorLayer layer) {
-    switch (layer) {
-    case SnowCanvasCursorLayer::Host:
-        return m_hostCursor;
-    case SnowCanvasCursorLayer::CanvasTool:
-    default:
-        return m_canvasToolCursor;
-    }
+void SnowCanvasCursorController::discardToolOverride() {
+    m_toolOverride.reset();
+}
+
+void SnowCanvasCursorController::invalidateFontMetrics() {
+    clearSerialNumberCursor();
+    auto& preview = m_cache.crosshairs.preview;
+    if (preview && !preview->height)
+        preview.reset();
+}
+
+void SnowCanvasCursorController::syncToolCursor(const SnowToolState& tool, double zoom,
+                                                std::optional<SnowCursorStyle> symbolHover) {
+    m_toolCursor = symbolHover.value_or(tool.cursor);
+    m_zoom = zoom;
+    m_stroke.width = tool.stroke_width;
+    m_stroke.color = tool.has_stroke_color ? std::optional(snow_canvas_types::toQColor(tool.stroke))
+                                           : std::nullopt;
+    applyResolvedCursor(m_widget.devicePixelRatioF());
+}
+
+void SnowCanvasCursorController::refreshDevicePixelRatio(qreal devicePixelRatio) {
+    applyResolvedCursor(devicePixelRatio);
 }
 
 void SnowCanvasCursorController::applyResolvedCursor(qreal devicePixelRatio) {
-    if (m_hostCursor.has_value()) {
-        applyResolvedCursorToWidget(*m_hostCursor, devicePixelRatio);
-        return;
+    const qreal dpr =
+        std::isfinite(devicePixelRatio) && devicePixelRatio > 0.0 ? devicePixelRatio : 1.0;
+    if (dpr != m_cache.devicePixelRatio) {
+        m_cache = {};
+        m_cache.devicePixelRatio = dpr;
     }
-    if (m_symbolHoverCursor) {
-        applyResolvedCursorToWidget(
-            snow_canvas_input::cursorForSnowCursor(*m_symbolHoverCursor, devicePixelRatio),
-            devicePixelRatio);
-        return;
-    }
-    if (m_canvasToolCursor.has_value()) {
-        applyResolvedCursorToWidget(*m_canvasToolCursor, devicePixelRatio);
-        return;
-    }
-    if (m_widget.testAttribute(Qt::WA_SetCursor)) {
+
+    // QWidget forwards every cursor change to the platform window. On Windows even
+    // a short-lived intermediate cursor is visible, so publish only the winning layer.
+    const auto cursor = resolvedCursor();
+    const bool hasCursor = m_widget.testAttribute(Qt::WA_SetCursor);
+    // Top-level widgets keep WA_SetCursor even after unsetCursor(). Release ownership
+    // once, before invoking any synchronous CursorChange observers.
+    const bool ownedCursor = std::exchange(m_ownsWidgetCursor, cursor.has_value());
+    if (cursor) {
+        if (!hasCursor || m_widget.cursor() != *cursor)
+            m_widget.setCursor(*cursor);
+    } else if (ownedCursor && hasCursor) {
         m_widget.unsetCursor();
     }
 }
 
-void SnowCanvasCursorController::applyResolvedCursorToWidget(const QCursor& cursor,
-                                                             qreal devicePixelRatio) {
-    QCursor resolvedCursor = cursor;
-    if (cursor.shape() == Qt::CrossCursor && m_crosshairCursorFactory) {
-        const qreal dpr =
-            std::isfinite(devicePixelRatio) && devicePixelRatio > 0.0 ? devicePixelRatio : 1.0;
-        if (!m_crosshairCursor || dpr != m_crosshairCursorDevicePixelRatio) {
-            m_crosshairCursor = m_crosshairCursorFactory(dpr);
-            m_crosshairCursorDevicePixelRatio = dpr;
+std::optional<QCursor> SnowCanvasCursorController::resolvedCursor() {
+    if (m_hostCursor)
+        return plainCursor(*m_hostCursor);
+    if (m_toolOverride)
+        return plainCursor(*m_toolOverride);
+    if (m_toolCursor == SNOW_CURSOR_STYLE_DEFAULT)
+        return std::nullopt;
+    return engineCursor(m_toolCursor);
+}
+
+QCursor SnowCanvasCursorController::plainCursor(const QCursor& cursor) {
+    if (cursor.shape() != Qt::CrossCursor || !m_crosshairCursorFactory)
+        return cursor;
+    auto& plain = m_cache.crosshairs.plain;
+    if (!plain)
+        plain = m_crosshairCursorFactory(m_cache.devicePixelRatio, SnowCanvasCrosshairKind::Plain);
+    return *plain;
+}
+
+QCursor SnowCanvasCursorController::drawingCrosshair() {
+    // The camera already maps canvas units to logical pixels, just as for scene strokes.
+    const double viewWidth = m_stroke.width * m_zoom;
+    if (!m_crosshairCursorFactory || !m_stroke.color || !m_stroke.color->alpha() ||
+        !std::isfinite(viewWidth) || viewWidth <= 0.0)
+        return plainCursor(QCursor(Qt::CrossCursor));
+
+    auto& crosshairs = m_cache.crosshairs;
+    if (!crosshairs.previewBase)
+        crosshairs.previewBase = m_crosshairCursorFactory(m_cache.devicePixelRatio,
+                                                          SnowCanvasCrosshairKind::StrokePreview);
+
+    const auto height = snow_canvas_cursor::crosshairStrokeHeight(viewWidth);
+    auto& preview = crosshairs.preview;
+    if (!preview || preview->stroke != m_stroke || preview->height != height) {
+        const auto cursor = snow_canvas_cursor::crosshairWithStroke(
+            *crosshairs.previewBase, height, m_stroke.width, *m_stroke.color, m_widget.font());
+        preview = CrosshairPreview{m_stroke, height, cursor};
+    }
+    return preview->cursor;
+}
+
+QCursor SnowCanvasCursorController::engineCursor(SnowCursorStyle style) {
+    const qreal dpr = m_cache.devicePixelRatio;
+    switch (style) {
+    case SNOW_CURSOR_STYLE_DRAWING_CROSSHAIR:
+        return drawingCrosshair();
+    case SNOW_CURSOR_STYLE_STROKE: {
+        const Stroke brush{snow_canvas_cursor::brushDiameter(m_stroke.width * m_zoom),
+                           m_stroke.color};
+        if (!m_cache.brush || m_cache.brush->stroke != brush)
+            m_cache.brush = BrushCursor{
+                brush, snow_canvas_cursor::strokeCursor(brush.width, brush.color, true, dpr)};
+        return m_cache.brush->cursor;
+    }
+    case SNOW_CURSOR_STYLE_CORNER_RADIUS:
+    case SNOW_CURSOR_STYLE_ERASER: {
+        auto& cursor = style == SNOW_CURSOR_STYLE_ERASER ? m_cache.eraser : m_cache.cornerRadius;
+        if (!cursor)
+            cursor = snow_canvas_cursor::standardCursor(style, dpr);
+        return *cursor;
+    }
+    case SNOW_CURSOR_STYLE_SERIAL_NUMBER:
+        if (!m_serialNumberPreview)
+            return plainCursor(QCursor(Qt::CrossCursor));
+        if (!m_cache.serialNumber) {
+            const auto& preview = *m_serialNumberPreview;
+            m_cache.serialNumber = snow_canvas_cursor::serialNumberCursor(
+                preview.item, preview.font, preview.zoom, dpr);
         }
-        resolvedCursor = *m_crosshairCursor;
-    }
-    // QWidget forwards every cursor change to the platform window, and on
-    // Windows each changed-shape transition reaches the native sprite
-    // immediately. Re-applying the cursor a widget already shows would flash
-    // it, so layered updates must resolve to a no-op here.
-    if (m_widget.testAttribute(Qt::WA_SetCursor) && m_widget.cursor() == resolvedCursor) {
-        return;
-    }
-    m_widget.setCursor(resolvedCursor);
-}
-
-void SnowCanvasCursorController::setSymbolHoverCursor(std::optional<SnowCursorStyle> style) {
-    if (m_symbolHoverCursor == style)
-        return;
-    m_symbolHoverCursor = style;
-    applyResolvedCursor(m_widget.devicePixelRatioF());
-}
-
-void SnowCanvasCursorController::setEngineCursor(SnowCursorStyle style) {
-    setEngineCursor(style, m_widget.devicePixelRatioF());
-}
-
-void SnowCanvasCursorController::setEngineCursor(SnowCursorStyle style, qreal dpr) {
-    if (dpr != m_cursorDevicePixelRatio) {
-        m_cursorDevicePixelRatio = dpr;
-        m_strokeCursor.reset();
-        m_eraserCursor.reset();
-        m_serialNumberCursor.reset();
-    }
-    if (style == SNOW_CURSOR_STYLE_STROKE || style == SNOW_CURSOR_STYLE_ERASER) {
-        auto& cached = style == SNOW_CURSOR_STYLE_STROKE ? m_strokeCursor : m_eraserCursor;
-        if (!cached) {
-            cached = snow_canvas_input::strokeCursor(
-                style == SNOW_CURSOR_STYLE_STROKE ? m_strokeDiameter : 16.0,
-                style == SNOW_CURSOR_STYLE_STROKE ? m_strokeColor : std::nullopt,
-                style == SNOW_CURSOR_STYLE_STROKE, dpr);
-        }
-        m_canvasToolCursor = *cached;
-    } else if (style == SNOW_CURSOR_STYLE_SERIAL_NUMBER && m_serialNumberPreview) {
-        if (!m_serialNumberCursor) {
-            m_serialNumberCursor = snow_canvas_input::serialNumberCursor(
-                *m_serialNumberPreview, m_serialNumberFont, m_serialNumberZoom, dpr);
-        }
-        m_canvasToolCursor = *m_serialNumberCursor;
-    } else {
-        m_canvasToolCursor = snow_canvas_input::cursorForSnowCursor(style, dpr);
-    }
-    m_engineCursorStyle = style;
-    applyResolvedCursor(dpr);
-}
-
-void SnowCanvasCursorController::configureStrokeCursor(double diameter,
-                                                       const std::optional<QColor>& color) {
-    // Bound native bitmap allocation even at extreme canvas zoom levels.
-    diameter = std::isfinite(diameter) ? std::clamp(diameter, 1.0, 1024.0) : 1.0;
-    if (m_strokeDiameter == diameter && m_strokeColor == color &&
-        m_cursorDevicePixelRatio == m_widget.devicePixelRatioF()) {
-        return;
-    }
-    m_strokeDiameter = diameter;
-    m_strokeColor = color;
-    m_strokeCursor.reset();
-    refreshDevicePixelRatio(m_widget.devicePixelRatioF());
-}
-
-void SnowCanvasCursorController::refreshDevicePixelRatio(qreal devicePixelRatio) {
-    if (m_engineCursorStyle) {
-        setEngineCursor(*m_engineCursorStyle, devicePixelRatio);
-    } else {
-        applyResolvedCursor(devicePixelRatio);
+        return plainCursor(*m_cache.serialNumber);
+    default:
+        return plainCursor(snow_canvas_cursor::standardCursor(style, dpr));
     }
 }
 
 void SnowCanvasCursorController::clearSerialNumberCursor() {
     m_serialNumberPreview.reset();
-    m_serialNumberCursorKey.clear();
-    m_serialNumberCursor.reset();
+    m_cache.serialNumber.reset();
 }
 
-void SnowCanvasCursorController::configureSerialNumberCursor(const SnowCanvasSceneItem& preview,
-                                                             const QFont& font, double zoom) {
-    const QByteArray key = snow_canvas_input::serialNumberCursorKey(preview, font, zoom);
-    if (m_serialNumberPreview && key == m_serialNumberCursorKey) {
+void SnowCanvasCursorController::stageSerialNumberCursor(const SnowCanvasSceneItem& preview,
+                                                         const QFont& font, double zoom) {
+    const QByteArray key = snow_canvas_cursor::serialNumberCursorKey(preview, font, zoom);
+    if (m_serialNumberPreview && key == m_serialNumberPreview->key)
         return;
-    }
-    m_serialNumberPreview = preview;
-    m_serialNumberFont = font;
-    m_serialNumberCursorKey = key;
-    m_serialNumberZoom = zoom;
-    m_serialNumberCursor.reset();
-    refreshDevicePixelRatio(m_widget.devicePixelRatioF());
+    m_serialNumberPreview = SerialNumberPreview{preview, font, zoom, key};
+    m_cache.serialNumber.reset();
 }

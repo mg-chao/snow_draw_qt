@@ -490,15 +490,13 @@ bool RuntimeSession::restoreDocumentHistoryPreservingEditorStyles(const QByteArr
 
 bool RuntimeSession::clearDocumentPreservingViewports() {
     const std::weak_ptr<const int> lifetime = m_lifetime;
-    if (m_runtime.get() == nullptr || !m_clients.resetEditingState()) {
+    const auto runtime = retainHandle();
+    if (!runtime || !m_clients.prepareForEditingReset() || lifetime.expired() ||
+        runtime != m_runtime)
         return false;
-    }
-    if (lifetime.expired()) {
-        return false;
-    }
 
     ScopedChangedViewportList changedViewports;
-    if (snow_runtime_clear_document_preserving_viewports(m_runtime.get(),
+    if (snow_runtime_clear_document_preserving_viewports(runtime.get(),
                                                          changedViewports.outParam()) != SNOW_OK) {
         return false;
     }

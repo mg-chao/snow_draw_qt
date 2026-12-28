@@ -5,7 +5,6 @@
 #include <cstdint>
 
 class QWidget;
-class SnowCanvasCursorController;
 
 namespace snow_canvas_interaction {
 
@@ -13,11 +12,9 @@ class Controller final {
   public:
     bool isEnabled() const;
 
-    void setEnabled(QWidget& widget, SnowCanvasCursorController& cursorController, bool enabled);
-    void clearTransientState(QWidget& widget, SnowCanvasCursorController& cursorController);
+    void setEnabled(QWidget& widget, bool enabled);
     void syncPointerCapture(QWidget& widget, bool active);
-    void applyOutput(QWidget& widget, SnowCanvasCursorController& cursorController,
-                     const SnowInteractionOutput& output);
+    void applyOutput(QWidget& widget, const SnowInteractionOutput& output);
 
   private:
     void releasePointerCapture(QWidget& widget);

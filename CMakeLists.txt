@@ -876,6 +876,9 @@ if(SNOW_DRAW_QT_BUILD_TESTS)
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:opencv_core>")
 
     add_executable(snow-canvas-reference-scene-tests tests/snow_canvas_reference_scene_tests.cpp)
+    set_property(SOURCE src/rendering/snow_canvas_pen_mask_atlas.cpp
+                        tests/snow_canvas_reference_scene_tests.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS SNOW_CANVAS_PEN_MASK_TEST_HOOKS)
     target_include_directories(snow-canvas-reference-scene-tests PRIVATE
         ${SNOW_CANVAS_QT_PRIVATE_SOURCE_DIRS}
         "${_snow_draw_c_include}"

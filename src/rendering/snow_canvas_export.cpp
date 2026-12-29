@@ -197,7 +197,7 @@ struct ExportScene {
     }
 };
 
-void renderRuntimeScene(QPainter& painter, const ExportProjection& projection,
+bool renderRuntimeScene(QPainter& painter, const ExportProjection& projection,
                         const QImage& background, SnowCanvasDisplayCache& displayCache,
                         const SnowCanvasSmartEraseSnapshot& smartErase,
                         const QList<SnowCanvasBaseImageSource>& baseImageSources,
@@ -255,13 +255,14 @@ void renderRuntimeScene(QPainter& painter, const ExportProjection& projection,
     request.spotlightCutouts = displayCache.spotlightCutouts();
     request.spotlightCutoutCount = displayCache.spotlightCutoutCount();
     request.baseImageSources = &baseImageSources;
-    snow_canvas_renderer::renderSceneItems(request);
+    const bool complete = snow_canvas_renderer::renderSceneItems(request);
     if (!exposed)
         snow_canvas_renderer::renderWatermark(painter, preparedScene->watermarkInfo);
     painter.restore();
     g_renderDiagnostics.peakScratchPoolBytes =
         std::max(g_renderDiagnostics.peakScratchPoolBytes, workspace.diagnostics().peakPoolBytes);
     workspace.finishFrame(true);
+    return complete;
 }
 
 } // namespace
@@ -383,9 +384,10 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
             ++g_renderDiagnostics.directBackgroundOverlayCount;
         if (runtime) {
             ++g_renderDiagnostics.directSourceFastPathCount;
-            if (hasDocumentDrawing(displayCache))
-                renderRuntimeScene(painter, projection, {}, displayCache, smartErase,
-                                   baseImageSources);
+            if (hasDocumentDrawing(displayCache) &&
+                !renderRuntimeScene(painter, projection, {}, displayCache, smartErase,
+                                    baseImageSources))
+                return {};
         } else {
             ++g_renderDiagnostics.sourceOnlyCount;
         }
@@ -415,8 +417,9 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
             QTransform::fromTranslate(-virtualSelectionRect.x(), -virtualSelectionRect.y()),
             rasterScale, SnowCanvasRenderContext::Purpose::ContentSnapshot};
         ++g_renderDiagnostics.fullCompositorPathCount;
-        renderRuntimeScene(painter, projection, {}, displayCache, smartErase, baseImageSources,
-                           nullptr, &backdrop, &context);
+        if (!renderRuntimeScene(painter, projection, {}, displayCache, smartErase, baseImageSources,
+                                nullptr, &backdrop, &context))
+            return {};
         painter.end();
         output.setDevicePixelRatio(1.0);
         return output;
@@ -448,7 +451,9 @@ QImage renderToImage(SnowRuntime runtime, const QRectF& virtualSelectionRect,
                      static_cast<std::size_t>(background.sizeInBytes()));
     }
     ++g_renderDiagnostics.fullCompositorPathCount;
-    renderRuntimeScene(painter, projection, background, displayCache, smartErase, baseImageSources);
+    if (!renderRuntimeScene(painter, projection, background, displayCache, smartErase,
+                            baseImageSources))
+        return {};
     painter.end();
     output.setDevicePixelRatio(1.0);
     return output;
@@ -635,9 +640,12 @@ QImage renderTilesToImage(SnowRuntime runtime, const QRectF& sourceFrame,
                                          source.width() / projection.scaleX(),
                                          source.height() / projection.scaleY());
                     context.exposedRegion = QRegion(logical.toAlignedRect());
-                    renderRuntimeScene(painter, projection, {}, displayCache, smartErase,
-                                       baseSources, &context.exposedRegion, &background, &context,
-                                       &*scene);
+                    if (!renderRuntimeScene(painter, projection, {}, displayCache, smartErase,
+                                            baseSources, &context.exposedRegion, &background,
+                                            &context, &*scene)) {
+                        painter.restore();
+                        return {};
+                    }
                 } else if (preparedBackground.isNull()) {
                     renderSources(painter, projection, sources, &source);
                 }

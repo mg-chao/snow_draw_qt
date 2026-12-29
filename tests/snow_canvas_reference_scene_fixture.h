@@ -45,10 +45,19 @@ class PatternRenderer final : public SnowCanvasCustomRenderer {
     std::uint64_t contentRevision() const override {
         return revision;
     }
+    bool canCacheOriginalBackground(SnowCanvasRenderContext::Purpose) const override {
+        return cacheOriginal;
+    }
     void renderBeforeCanvas(QPainter& painter, const SnowCanvasRenderContext& context) override {
         ++beforeCalls;
-        painter.setCompositionMode(QPainter::CompositionMode_Source);
-        painter.fillRect(context.viewportRect, Qt::transparent);
+        if (!reference.replacesReferenceBackground) {
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            painter.fillRect(context.viewportRect, Qt::transparent);
+        } else if (painter.compositionMode() == QPainter::CompositionMode_Source &&
+                   painter.device()->width() == image.width() &&
+                   painter.device()->height() == image.height()) {
+            ++backgroundCopies;
+        }
         painter.drawImage(context.canvasToViewTransform.mapRect(reference.canvasRect), image);
     }
     void renderOriginalBackground(QPainter& painter,
@@ -59,8 +68,10 @@ class PatternRenderer final : public SnowCanvasCustomRenderer {
     QImage image;
     SnowCanvasFilterRenderReference reference;
     bool enabled = true;
+    bool cacheOriginal = true;
     std::uint64_t revision = 0;
     int beforeCalls = 0;
+    int backgroundCopies = 0;
     int originalCalls = 0;
 };
 

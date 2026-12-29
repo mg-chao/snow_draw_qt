@@ -24,9 +24,13 @@ class SnowCanvasReferenceScene final {
                     const QTransform& canvasToView);
     QRegion backdropDamage(const QRegion& viewDamage, const QTransform& canvasToView,
                            const snow_canvas_damage::ImageFootprints& originals) const;
-    bool render(SnowRuntime runtime, const SnowCanvasFilterRenderReference& reference,
-                const snow_canvas_renderer::SceneRenderRequest& request,
-                const QTransform& canvasToView);
+    // Only NotUsed allows another renderer to paint the same target. Incomplete
+    // has presented the safe parts of the scene and retained damage for retry.
+    enum class RenderResult { NotUsed, Incomplete, Complete };
+    [[nodiscard]] RenderResult render(SnowRuntime runtime,
+                                      const SnowCanvasFilterRenderReference& reference,
+                                      const snow_canvas_renderer::SceneRenderRequest& request,
+                                      const QTransform& canvasToView);
     QRegion invalidateCanvasRegion(const QRectF& bounds, const QTransform& canvasToView);
     void clearRenderState();
     void reset();

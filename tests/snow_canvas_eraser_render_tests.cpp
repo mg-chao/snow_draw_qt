@@ -197,6 +197,7 @@ void blankBackgroundsAndFailuresHaveDefinedPixels() {
     require(fixture.render().pixel(8, 8) == qRgba(0, 0, 0, 2),
             "blank custom input baselines must retain their original alpha");
     fixture.workspace.setAllocationFailureForTests(true);
+    fixture.expectComplete = false;
     const auto failed = fixture.render();
     require(failed.pixelColor(8, 8) == QColor(7, 11, 19),
             "allocation failure must not expose uninitialized scratch pixels");

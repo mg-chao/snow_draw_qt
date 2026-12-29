@@ -18,6 +18,11 @@ namespace snow_canvas_pen_mask {
 constexpr int kTileSize = 64;
 constexpr std::size_t kDefaultBudgetBytes = 16u * 1024u * 1024u;
 
+#ifdef SNOW_CANVAS_PEN_MASK_TEST_HOOKS
+// Fail one allocation after this many successful misses on the rendering thread.
+extern thread_local int tilesBeforeFailure;
+#endif
+
 struct RowSpan {
     std::uint8_t y = 0;
     std::uint8_t beginX = 0;
@@ -55,7 +60,8 @@ class PenMaskAtlas {
 
     void beginFrame(const void* canvasOwner, const SceneDisplayInfo& displayInfo,
                     qreal devicePixelRatio, const SnowCanvasDisplayCache* displayCache = nullptr);
-    std::shared_ptr<const Tile>
+    // A valid empty tile has occupied == false. A null tile means rendering failed.
+    [[nodiscard]] std::shared_ptr<const Tile>
     tile(const SnowCanvasSceneItem& item, int physicalTileX, int physicalTileY,
          const SceneDisplayInfo& displayInfo, qreal devicePixelRatio,
          const snow_canvas_filter_render::ExecutionOptions& execution = {});

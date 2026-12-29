@@ -216,6 +216,7 @@ class SnowCanvasWidget : public QWidget {
     [[nodiscard]] QTransform canvasToViewTransform() const;
     // Paint the current viewport at physicalSize without editor overlays. Hosts receive
     // ContentSnapshot so they can omit presentation-only selection masks and borders.
+    // Returns a null image if the scene could not be rendered completely.
     [[nodiscard]] QImage renderContentToImage(const QSize& physicalSize);
     QRect viewRectForCanvasRect(const QRectF& canvasRect, int paddingPx = 0) const;
 

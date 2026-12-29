@@ -10,6 +10,10 @@
 #include <new>
 
 namespace snow_canvas_pen_mask {
+#ifdef SNOW_CANVAS_PEN_MASK_TEST_HOOKS
+thread_local int tilesBeforeFailure = -1;
+#endif
+
 namespace {
 
 void hashValue(std::uint64_t& hash, std::uint64_t value) {
@@ -284,6 +288,10 @@ std::shared_ptr<Tile> PenMaskAtlas::rasterizeTile(const SnowCanvasSceneItem& ite
         return {};
     }
     auto result = std::make_shared<Tile>();
+#ifdef SNOW_CANVAS_PEN_MASK_TEST_HOOKS
+    if (tilesBeforeFailure >= 0 && tilesBeforeFailure-- == 0)
+        return {};
+#endif
     result->alpha = QImage(kTileSize, kTileSize, QImage::Format_Alpha8);
     if (result->alpha.isNull()) {
         return {};

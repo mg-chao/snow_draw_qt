@@ -23,6 +23,9 @@ struct SnowCanvasFilterRenderReference {
     // draws only the complete reference scene over a background owned by the host.
     Presentation presentation = Presentation::Replace;
     Qt::TransformationMode upscalingMode = Qt::SmoothTransformation;
+    // renderBeforeCanvas can replace every reference pixel in Source mode,
+    // including transparent pixels, without an initial clear.
+    bool replacesReferenceBackground = false;
 };
 
 struct SnowCanvasRenderContext {

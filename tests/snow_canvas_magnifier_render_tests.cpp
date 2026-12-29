@@ -98,10 +98,9 @@ QImage render(const std::vector<SnowCanvasSceneItem>& items,
     request.enableFilterTileCache = tiled;
     request.cacheNamespace = cacheNamespace;
     request.filterTileContentKey = contentKey;
-    if (tiled)
-        snow_canvas_renderer::renderSceneItemsTiled(request);
-    else
-        snow_canvas_renderer::renderSceneItems(request);
+    require(tiled ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                  : snow_canvas_renderer::renderSceneItems(request),
+            "render the complete scene");
     return output;
 }
 

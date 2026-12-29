@@ -9,6 +9,31 @@
 #include <cmath>
 #include <limits>
 
+namespace {
+// A filter needs its sampling halo only for pixels inside its output. Keep
+// distant parts of a long dirty strip out of the temporary sampling surface.
+// Limit fragmentation since the renderer checks pairs of sampling surfaces
+// for overlap after expanding each filter layer.
+QRegion effectBounds(const snow_canvas_renderer::SceneExecutionPlan& plan, const QRegion& damage) {
+    constexpr int maxRects = 8;
+    QRegion bounds;
+    QRect enclosing;
+    const auto include = [&](const auto& effects) {
+        for (const auto& effect : effects) {
+            const auto rect = effect.logicalBounds.toAlignedRect();
+            if (effect.effective && damage.intersects(rect)) {
+                enclosing |= rect;
+                if (bounds.rectCount() <= maxRects)
+                    bounds |= rect;
+            }
+        }
+    };
+    include(plan.filters);
+    include(plan.restorations);
+    return bounds.rectCount() <= maxRects ? bounds : QRegion(enclosing);
+}
+} // namespace
+
 SnowCanvasReferenceScene::~SnowCanvasReferenceScene() {
     snow_canvas_filter_tile_cache::invalidateNamespace(this);
 }
@@ -159,12 +184,11 @@ QRegion SnowCanvasReferenceScene::backdropDamage(
     return viewDamage + mapSourceDamage(damage, canvasToView);
 }
 
-bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
-                                      const SnowCanvasFilterRenderReference& reference,
-                                      const snow_canvas_renderer::SceneRenderRequest& request,
-                                      const QTransform& canvasToView) {
+SnowCanvasReferenceScene::RenderResult SnowCanvasReferenceScene::render(
+    SnowRuntime runtime, const SnowCanvasFilterRenderReference& reference,
+    const snow_canvas_renderer::SceneRenderRequest& request, const QTransform& canvasToView) {
     if (request.painter == nullptr || !sync(runtime, reference, canvasToView).active)
-        return false;
+        return RenderResult::NotUsed;
 
     const auto backgroundRevision =
         request.backgroundRenderer != nullptr ? request.backgroundRenderer->contentRevision() : 0;
@@ -195,50 +219,91 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
         if (m_image.isNull()) {
             m_image = snowCanvasAllocateImage(m_pixelSize, QImage::Format_ARGB32_Premultiplied);
             if (m_image.isNull())
-                return false;
+                return RenderResult::NotUsed;
         }
         const QColor clearColor =
             request.clearBackgroundEnabled
                 ? snow_canvas_renderer::toQColor(m_displayCache.sceneInfo().clear_color)
                 : QColor(Qt::transparent);
+        const auto& plan = m_displayCache.executionPlan(1.0);
+        sourceRequest.replaceTargetPixels = clearColor.alpha() == 0;
+        QRegion filtered;
+        // Keep scratch local to effects even on the first frame after a resize.
+        // With a nontransparent clear the two passes could round differently.
+        if (sourceRequest.replaceTargetPixels && !sourceRequest.forceBackgroundRaster)
+            filtered = damage.intersected(effectBounds(plan, damage));
+        const bool split = !filtered.isEmpty() && filtered != damage;
+        SnowCanvasRenderContext context{m_image.rect(), damage, sourceTransform(), 1.0, purpose};
         QPainter painter(&m_image);
-        painter.setClipRegion(damage);
-        painter.setCompositionMode(QPainter::CompositionMode_Source);
-        painter.fillRect(m_image.rect(), clearColor);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
         snow_canvas_renderer::copyPainterFontAndHints(painter, *request.painter);
-        const SnowCanvasRenderContext context{m_image.rect(), damage, sourceTransform(), 1.0,
-                                              purpose};
-        snow_canvas_filter_render::RenderWorkspace workspace;
+        painter.setClipRegion(damage);
+        painter.save();
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        // The host replaces every exposed pixel, including transparent ones.
+        // This also applies to a moving strip on an existing reference.
+        const bool copyBackground =
+            split && reference.replacesReferenceBackground && request.backgroundRenderer &&
+            !request.backgroundImage && plan.restorationIndices.empty() &&
+            context.canvasToViewTransform.mapRect(reference.canvasRect) == QRectF(m_image.rect());
+        if (copyBackground) {
+            // Never seed filtered output with its raw source. A failed filter
+            // must leave the same clear pixels as a regular reference rebuild.
+            painter.setClipRegion(filtered);
+            painter.fillRect(m_image.rect(), clearColor);
+            context.exposedRegion = damage - filtered;
+            painter.setClipRegion(context.exposedRegion);
+            request.backgroundRenderer->renderBeforeCanvas(painter, context);
+        } else {
+            painter.fillRect(m_image.rect(), clearColor);
+        }
+        painter.restore();
         sourceRequest.painter = &painter;
         sourceRequest.displayInfo = &m_displayCache.sceneInfo();
         sourceRequest.sceneItems = m_displayCache.sceneItems();
         sourceRequest.sceneItemCount = m_displayCache.sceneItemCount();
-        sourceRequest.exposedRegion = context.exposedRegion;
         sourceRequest.candidateIndices = nullptr;
         sourceRequest.candidateCount = 0;
         sourceRequest.backgroundContext = &context;
         sourceRequest.displayCache = &m_displayCache;
-        sourceRequest.workspace = &workspace;
         sourceRequest.penMaskAtlas = &m_penMasks;
         sourceRequest.enableFilterTileCache = false;
         sourceRequest.enableOriginalBackgroundCache = true;
-        sourceRequest.replaceTargetPixels = clearColor.alpha() == 0;
         sourceRequest.cacheNamespace = this;
-        sourceRequest.executionPlan = nullptr;
+        sourceRequest.executionPlan = &plan;
         sourceRequest.diagnostics = nullptr;
-        snow_canvas_renderer::renderSceneItems(sourceRequest);
+        const auto render = [&](const QRegion& region) {
+            painter.setClipRegion(region);
+            context.exposedRegion = region;
+            sourceRequest.exposedRegion = region;
+            return snow_canvas_renderer::renderSceneItems(sourceRequest);
+        };
+        bool complete;
+        if (split) {
+            painter.save();
+            if (copyBackground)
+                sourceRequest.backgroundRenderer = nullptr;
+            complete = render(damage - filtered);
+            painter.restore();
+            // The renderer expands the input independently of this output clip.
+            sourceRequest.backgroundRenderer = request.backgroundRenderer;
+            complete = render(filtered) && complete;
+        } else {
+            complete = render(damage);
+        }
         painter.end();
-        m_displayCache.clearRenderState();
-        m_pendingDamage = {};
-        m_spotlightFingerprint = spotlightKey;
-        m_backgroundRevision = backgroundRevision;
-        m_originalBackgroundRevision = originalBackgroundRevision;
-        m_renderPurpose = purpose;
-        m_backgroundRenderer = request.backgroundRenderer;
-        m_clearBackgroundEnabled = request.clearBackgroundEnabled;
-        m_font = request.painter->font();
-        m_renderHints = request.painter->renderHints();
+        // Keep the entire update pending until both passes succeed, even
+        // when the next paint has the same scene and backdrop revisions.
+        m_pendingDamage = complete ? QRegion{} : damage;
+        if (complete) {
+            m_spotlightFingerprint = spotlightKey;
+            m_backgroundRevision = backgroundRevision;
+            m_originalBackgroundRevision = originalBackgroundRevision;
+            m_renderPurpose = purpose;
+            m_backgroundRenderer = request.backgroundRenderer;
+            m_clearBackgroundEnabled = request.clearBackgroundEnabled;
+            m_font = request.painter->font();
+            m_renderHints = request.painter->renderHints();
+        }
     }
 
     const QRectF rasterBounds(m_reference.canvasRect.topLeft(),
@@ -294,5 +359,5 @@ bool SnowCanvasReferenceScene::render(SnowRuntime runtime,
     if (request.diagnostics != nullptr) {
         *request.diagnostics = snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread();
     }
-    return true;
+    return m_pendingDamage.isEmpty() ? RenderResult::Complete : RenderResult::Incomplete;
 }

@@ -20,11 +20,13 @@ struct FilterRenderDiagnostics;
 
 namespace snow_canvas_background_restore {
 
-bool hasCoverage(const SnowCanvasSceneItem& item,
-                 const snow_canvas_renderer::FilterFrameInfo& geometry,
-                 const SceneDisplayInfo& info, const QRect& physicalBounds, qreal dpr,
-                 snow_canvas_pen_mask::PenMaskAtlas& atlas,
-                 const snow_canvas_filter_render::ExecutionOptions& execution);
+enum class Coverage { Empty, Occupied, Failed };
+
+Coverage coverage(const SnowCanvasSceneItem& item,
+                  const snow_canvas_renderer::FilterFrameInfo& geometry,
+                  const SceneDisplayInfo& info, const QRect& physicalBounds, qreal dpr,
+                  snow_canvas_pen_mask::PenMaskAtlas& atlas,
+                  const snow_canvas_filter_render::ExecutionOptions& execution);
 
 QImage originalBackground(const snow_canvas_renderer::SceneRenderRequest& request,
                           const QRect& physicalBounds, qreal dpr,

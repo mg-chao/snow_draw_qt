@@ -171,8 +171,9 @@ std::size_t watermarkDirectFallbackCountForCurrentThread();
 WatermarkRenderDiagnostics watermarkRenderDiagnosticsForCurrentThread();
 void resetWatermarkRenderDiagnosticsForCurrentThread();
 void resetWatermarkRenderCacheForCurrentThread();
-void renderSceneItems(const SceneRenderRequest& request);
-void renderSceneItemsTiled(const SceneRenderRequest& request);
+// False means the requested scene could not be completed. Never cache or export it.
+bool renderSceneItems(const SceneRenderRequest& request);
+[[nodiscard]] bool renderSceneItemsTiled(const SceneRenderRequest& request);
 
 void renderOverlayItems(QPainter& painter, const OverlayDisplayInfo& displayInfo,
                         const SnowCanvasOverlayItem* overlayItems, std::uint32_t overlayItemCount,

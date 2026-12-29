@@ -1792,7 +1792,7 @@ QPainterPath filterClipPath(const SceneDisplayInfo& displayInfo, const SnowCanva
 snow_canvas_filter_render::Parameters filterParameters(const SceneDisplayInfo& displayInfo,
                                                        const SnowCanvasSceneItem& item,
                                                        qreal devicePixelRatio,
-                                                       const QPointF& imageLogicalOrigin) {
+                                                       QPoint imagePixelOrigin) {
     const auto projection = snow_canvas_render_geometry::sceneProjection(displayInfo);
     snow_canvas_filter_render::Parameters parameters;
     parameters.type = item.filter.filter_type;
@@ -1801,8 +1801,11 @@ snow_canvas_filter_render::Parameters filterParameters(const SceneDisplayInfo& d
     parameters.logicalSigma = item.filter.blur_sigma * projection.cameraZoom;
     parameters.logicalSamplingRadius = item.filter.sampling_radius * projection.cameraZoom;
     parameters.devicePixelRatio = devicePixelRatio;
+    // Round on the full pixel grid. Subtracting a tile origin before rounding
+    // can move a half-pixel tie across zero and shift the mosaic or blur grid.
+    const auto grid = canvasToView(projection, 0.0, 0.0) * devicePixelRatio;
     parameters.gridOriginInImage =
-        (canvasToView(projection, 0.0, 0.0) - imageLogicalOrigin) * devicePixelRatio;
+        QPointF(std::round(grid.x()), std::round(grid.y())) - imagePixelOrigin;
     return parameters;
 }
 
@@ -1965,13 +1968,14 @@ int floorTileCoordinate(int pixel) {
     return remainder < 0 ? quotient - 1 : quotient;
 }
 
-SparseMaskScan compositePenTilesIntoMask(
-    QImage& mask, const QRect& maskPixels, const QRect& surfacePixelBounds,
-    const std::vector<std::uint32_t>& indices, const SnowCanvasSceneItem* sceneItems,
-    const SceneDisplayInfo& displayInfo, qreal devicePixelRatio,
-    snow_canvas_pen_mask::PenMaskAtlas& atlas,
-    const snow_canvas_filter_render::ExecutionOptions& execution, bool collectMetadata) {
-    SparseMaskScan scan;
+bool compositePenTilesIntoMask(QImage& mask, const QRect& maskPixels,
+                               const QRect& surfacePixelBounds,
+                               const std::vector<std::uint32_t>& indices,
+                               const SnowCanvasSceneItem* sceneItems,
+                               const SceneDisplayInfo& displayInfo, qreal devicePixelRatio,
+                               snow_canvas_pen_mask::PenMaskAtlas& atlas,
+                               const snow_canvas_filter_render::ExecutionOptions& execution,
+                               bool collectMetadata, SparseMaskScan& scan) try {
     const QRect globalMask = maskPixels.translated(surfacePixelBounds.topLeft());
     const int firstTileX = floorTileCoordinate(globalMask.left());
     const int lastTileX = floorTileCoordinate(globalMask.right());
@@ -1992,7 +1996,9 @@ SparseMaskScan compositePenTilesIntoMask(
                 // so reuse the exact atlas runs without blending or rescanning.
                 const auto tile = atlas.tile(sceneItems[indices.front()], tileX, tileY, displayInfo,
                                              devicePixelRatio, execution);
-                if (!tile || !tile->occupied)
+                if (!tile)
+                    return false;
+                if (!tile->occupied)
                     continue;
                 const QPoint localOrigin = tileGlobal.topLeft() - surfacePixelBounds.topLeft();
                 const auto spanCount = scan.spans.size();
@@ -2025,7 +2031,9 @@ SparseMaskScan compositePenTilesIntoMask(
                 }
                 const std::shared_ptr<const snow_canvas_pen_mask::Tile> tile =
                     atlas.tile(item, tileX, tileY, displayInfo, devicePixelRatio, execution);
-                if (!tile || !tile->occupied) {
+                if (!tile)
+                    return false;
+                if (!tile->occupied) {
                     continue;
                 }
                 occupied = true;
@@ -2087,7 +2095,9 @@ SparseMaskScan compositePenTilesIntoMask(
             }
         }
     }
-    return scan;
+    return true;
+} catch (const std::bad_alloc&) {
+    return false;
 }
 
 bool applyPenTilesDirect(const QImage& source, QImage& destination, const QRect& maskPixels,
@@ -2097,7 +2107,7 @@ bool applyPenTilesDirect(const QImage& source, QImage& destination, const QRect&
                          const snow_canvas_filter_render::Parameters& parameters,
                          snow_canvas_filter_render::RenderWorkspace& workspace,
                          const snow_canvas_filter_render::ExecutionOptions& execution,
-                         std::size_t* coveredPixels, std::size_t* boundingPixels) {
+                         std::size_t* coveredPixels, std::size_t* boundingPixels) try {
     // Pen masks are dispatched one atlas tile at a time. Spatial effects must keep sampling the
     // image from before the first tile was applied; otherwise later tiles read earlier results and
     // expose the 64-pixel atlas grid. Pointwise effects can safely avoid this copy.
@@ -2119,7 +2129,6 @@ bool applyPenTilesDirect(const QImage& source, QImage& destination, const QRect&
     std::array<std::uint8_t, snow_canvas_pen_mask::kTileSize * snow_canvas_pen_mask::kTileSize>
         groupAlpha{};
     const bool singleFilter = indices.size() == 1;
-    bool appliedAny = false;
     for (int tileY = firstTileY; tileY <= lastTileY; ++tileY) {
         for (int tileX = firstTileX; tileX <= lastTileX; ++tileX) {
             const QRect tileGlobal(
@@ -2137,7 +2146,9 @@ bool applyPenTilesDirect(const QImage& source, QImage& destination, const QRect&
             if (singleFilter) {
                 const auto tile = atlas.tile(sceneItems[indices.front()], tileX, tileY, displayInfo,
                                              devicePixelRatio, execution);
-                if (!tile || !tile->occupied)
+                if (!tile)
+                    return false;
+                if (!tile->occupied)
                     continue;
                 spans.reserve(tile->spans.size());
                 for (const auto& span : tile->spans) {
@@ -2159,7 +2170,9 @@ bool applyPenTilesDirect(const QImage& source, QImage& destination, const QRect&
                 for (std::uint32_t index : indices) {
                     const std::shared_ptr<const snow_canvas_pen_mask::Tile> tile = atlas.tile(
                         sceneItems[index], tileX, tileY, displayInfo, devicePixelRatio, execution);
-                    if (!tile || !tile->occupied) {
+                    if (!tile)
+                        return false;
+                    if (!tile->occupied) {
                         continue;
                     }
                     occupied = true;
@@ -2207,6 +2220,8 @@ bool applyPenTilesDirect(const QImage& source, QImage& destination, const QRect&
                 tileMask = QImage(groupAlpha.data(), snow_canvas_pen_mask::kTileSize,
                                   snow_canvas_pen_mask::kTileSize, snow_canvas_pen_mask::kTileSize,
                                   QImage::Format_Alpha8);
+                if (tileMask.isNull())
+                    return false;
             }
             if (spans.empty())
                 continue;
@@ -2225,7 +2240,6 @@ bool applyPenTilesDirect(const QImage& source, QImage& destination, const QRect&
             if (!tileApplied) {
                 return false;
             }
-            appliedAny = true;
             if (coveredPixels != nullptr) {
                 *coveredPixels += tileCoveredPixels;
             }
@@ -2235,7 +2249,10 @@ bool applyPenTilesDirect(const QImage& source, QImage& destination, const QRect&
             }
         }
     }
-    return appliedAny;
+    // No intersecting pen samples is a successful no-op.
+    return true;
+} catch (const std::bad_alloc&) {
+    return false;
 }
 
 const SnowCanvasSceneItem* textItemForHoverOverlay(const SnowCanvasOverlayItem& overlay,
@@ -2293,7 +2310,7 @@ bool drawTextHoverOverlay(QPainter& painter, const SceneDisplayInfo* sceneDispla
 } // namespace
 
 namespace {
-void renderSceneItemsImpl(const SceneRenderRequest& request);
+bool renderSceneItemsImpl(const SceneRenderRequest& request);
 }
 
 void clearSurface(QPainter& painter, const QRect& widgetRect, const SnowColorRgba8& color,
@@ -2629,9 +2646,9 @@ void copyPainterFontAndHints(QPainter& destination, const QPainter& source) {
     destination.setRenderHints(hints);
 }
 
-void renderSceneItems(const SceneRenderRequest& request) {
+bool renderSceneItems(const SceneRenderRequest& request) {
     if (request.painter == nullptr || request.displayInfo == nullptr) {
-        return;
+        return false;
     }
     const auto previousBuilds =
         request.displayCache != nullptr ? request.displayCache->executionPlanBuildCount() : 0;
@@ -2641,7 +2658,7 @@ void renderSceneItems(const SceneRenderRequest& request) {
     prepared.executionPlan = &resolveExecutionPlan(request, local, planningNanoseconds);
     if (prepared.enableFilterTileCache)
         prepared.filterTileContentKey = filterSourceContentKey(request);
-    renderSceneItemsImpl(prepared);
+    const bool complete = renderSceneItemsImpl(prepared);
     g_filterDiagnostics.planningNanoseconds += planningNanoseconds;
     g_filterDiagnostics.executionPlanBuildCount +=
         local.buildCount + (request.displayCache != nullptr
@@ -2650,14 +2667,14 @@ void renderSceneItems(const SceneRenderRequest& request) {
     if (request.diagnostics != nullptr) {
         *request.diagnostics = g_filterDiagnostics;
     }
+    return complete;
 }
 
-void renderSceneItemsTiled(const SceneRenderRequest& request) {
+bool renderSceneItemsTiled(const SceneRenderRequest& request) {
     if (request.painter == nullptr || request.displayInfo == nullptr ||
         request.sceneItems == nullptr || request.sceneItemCount == 0 ||
         request.exposedRegion.isEmpty() || request.cacheNamespace == nullptr) {
-        renderSceneItems(request);
-        return;
+        return renderSceneItems(request);
     }
 
     const qreal dpr = request.painter->device() != nullptr
@@ -2667,7 +2684,7 @@ void renderSceneItemsTiled(const SceneRenderRequest& request) {
                             qMax(1, qRound(request.displayInfo->surface_height)));
     const QSize physicalSize(qCeil(logicalSize.width() * dpr), qCeil(logicalSize.height() * dpr));
     if (physicalSize.isEmpty()) {
-        return;
+        return false;
     }
 
     const auto previousBuilds =
@@ -2679,7 +2696,7 @@ void renderSceneItemsTiled(const SceneRenderRequest& request) {
     if (executionPlan.filterIndices.empty() && executionPlan.restorationIndices.empty()) {
         SceneRenderRequest prepared = request;
         prepared.executionPlan = &executionPlan;
-        renderSceneItems(prepared);
+        const bool complete = renderSceneItems(prepared);
         g_filterDiagnostics.planningNanoseconds += planningNanoseconds;
         g_filterDiagnostics.executionPlanBuildCount +=
             localPlan.buildCount +
@@ -2689,7 +2706,7 @@ void renderSceneItemsTiled(const SceneRenderRequest& request) {
         if (request.diagnostics != nullptr) {
             *request.diagnostics = g_filterDiagnostics;
         }
-        return;
+        return complete;
     }
     FilterRenderDiagnostics aggregateDiagnostics;
     const QRect exposedBounds = request.exposedRegion.boundingRect();
@@ -2706,6 +2723,8 @@ void renderSceneItemsTiled(const SceneRenderRequest& request) {
                                  snow_canvas_filter_tile_cache::kTilePhysicalSize);
     const auto contentKey = filterSourceContentKey(request);
 
+    // Keep painting unaffected tiles for the widget. A snapshot needs every tile.
+    bool complete = true;
     for (int tileY = firstTileY; tileY <= lastTileY; ++tileY) {
         for (int tileX = firstTileX; tileX <= lastTileX; ++tileX) {
             const QRect physicalRect(
@@ -2735,9 +2754,11 @@ void renderSceneItemsTiled(const SceneRenderRequest& request) {
             try {
                 tileImage = QImage(physicalRect.size(), QImage::Format_ARGB32_Premultiplied);
             } catch (const std::bad_alloc&) {
+                complete = false;
                 continue;
             }
             if (tileImage.isNull()) {
+                complete = false;
                 continue;
             }
             tileImage.setDevicePixelRatio(dpr);
@@ -2762,7 +2783,8 @@ void renderSceneItemsTiled(const SceneRenderRequest& request) {
             tiled.enableFilterTileCache = true;
             tiled.filterTileCoordinate = QPoint(tileX, tileY);
             tiled.filterTileContentKey = contentKey;
-            renderSceneItemsImpl(tiled);
+            if (!renderSceneItemsImpl(tiled))
+                complete = false;
             accumulateFilterRenderDiagnostics(aggregateDiagnostics,
                                               filterRenderDiagnosticsForCurrentThread());
             tilePainter.end();
@@ -2797,10 +2819,11 @@ void renderSceneItemsTiled(const SceneRenderRequest& request) {
     if (request.diagnostics != nullptr) {
         *request.diagnostics = g_filterDiagnostics;
     }
+    return complete;
 }
 
 namespace {
-void renderSceneItemsImpl(const SceneRenderRequest& request) {
+bool renderSceneItemsImpl(const SceneRenderRequest& request) {
     const void* cacheNamespace =
         request.cacheNamespace != nullptr ? request.cacheNamespace : request.displayCache;
     QPainter& painter = *request.painter;
@@ -2832,7 +2855,7 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
             painter.restore();
         }
         renderSpotlightBackdrop(painter, request, exposedRegion);
-        return;
+        return true;
     }
     for (const QRect& rect : exposedRegion) {
         g_filterDiagnostics.exposedPixelCount +=
@@ -2984,6 +3007,7 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
         snow_canvas_filter_render::RenderWorkspace& workspace =
             renderWorkspace != nullptr ? *renderWorkspace : fallbackWorkspace;
         workspace.resetDiagnostics();
+        bool complete = true;
         g_filterDiagnostics.surfaceComponentCount = components.size();
 
         for (const PlannedComponent& component : components) {
@@ -2998,7 +3022,8 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                 surfaceGeometry.pixelBounds.size(), devicePixelRatio,
                 request.eagerlyClearTransparentScratch ? nullptr : &initiallyTransparent);
             if (scene.isNull()) {
-                continue;
+                complete = false;
+                break;
             }
             const std::size_t workingPixels =
                 static_cast<std::size_t>(scene.width()) * static_cast<std::size_t>(scene.height());
@@ -3180,7 +3205,8 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
             bool renderedContent = reusedPreLayer || hasBackgroundContent;
             QImage pristineBackground;
             bool pristineLookupAttempted = false;
-            for (std::size_t position = replayStartPosition; position < expandedStream.size();) {
+            for (std::size_t position = replayStartPosition;
+                 complete && position < expandedStream.size();) {
                 const std::uint32_t index = expandedStream[position];
                 if (index >= sceneItemCount) {
                     ++position;
@@ -3189,10 +3215,20 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                 const SnowCanvasSceneItem& item = sceneItems[index];
                 if (item.kind == SNOW_SCENE_DISPLAY_ITEM_FILTER && item.filter.filter_type == 7) {
                     const auto& geometry = plan.restoration(index);
-                    if (geometry.effective && geometry.logicalBounds.intersects(surfaceBounds) &&
-                        snow_canvas_background_restore::hasCoverage(
-                            item, geometry, displayInfo, surfaceGeometry.pixelBounds,
-                            devicePixelRatio, penMaskAtlas, execution)) {
+                    ++position;
+                    renderedContent = true;
+                    if (!geometry.effective || !geometry.logicalBounds.intersects(surfaceBounds)) {
+                        continue;
+                    }
+                    using snow_canvas_background_restore::Coverage;
+                    const auto coverage = snow_canvas_background_restore::coverage(
+                        item, geometry, displayInfo, surfaceGeometry.pixelBounds, devicePixelRatio,
+                        penMaskAtlas, execution);
+                    if (coverage == Coverage::Failed) {
+                        complete = false;
+                        break;
+                    }
+                    if (coverage == Coverage::Occupied) {
                         if (scenePainter.isActive())
                             scenePainter.end();
                         if (!pristineLookupAttempted) {
@@ -3201,15 +3237,12 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                                 request, surfaceGeometry.pixelBounds, devicePixelRatio, workspace,
                                 g_filterDiagnostics);
                         }
-                        if (!pristineBackground.isNull()) {
-                            snow_canvas_background_restore::apply(
-                                pristineBackground, scene, item, geometry, displayInfo,
-                                surfaceGeometry.pixelBounds, devicePixelRatio, penMaskAtlas,
-                                workspace, execution, g_filterDiagnostics);
-                        }
+                        complete = !pristineBackground.isNull() &&
+                                   snow_canvas_background_restore::apply(
+                                       pristineBackground, scene, item, geometry, displayInfo,
+                                       surfaceGeometry.pixelBounds, devicePixelRatio, penMaskAtlas,
+                                       workspace, execution, g_filterDiagnostics);
                     }
-                    ++position;
-                    renderedContent = true;
                     continue;
                 }
                 if (!ordinaryFilter(item)) {
@@ -3303,7 +3336,8 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                     QImage& pooledPreLayer =
                         workspace.preLayerScratch(scene.size(), devicePixelRatio);
                     if (pooledPreLayer.isNull()) {
-                        continue;
+                        complete = false;
+                        break;
                     }
                     const std::size_t rowBytes =
                         static_cast<std::size_t>(scene.width()) * sizeof(QRgb);
@@ -3337,10 +3371,9 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                         continue;
                     }
                     const QImage& source = preLayerSource == nullptr ? scene : *preLayerSource;
-                    const QPointF sceneImageOrigin = surfaceGeometry.logicalOrigin;
                     snow_canvas_filter_render::Parameters directParameters =
                         filterParameters(displayInfo, sceneItems[group.indices.front()],
-                                         devicePixelRatio, sceneImageOrigin);
+                                         devicePixelRatio, surfaceGeometry.pixelBounds.topLeft());
                     if (group.type == 2 || group.type == 3) {
                         // Grayscale and inversion are full-strength effects; opacity controls
                         // coverage.
@@ -3411,6 +3444,8 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                                 group.indices, sceneItems, displayInfo, devicePixelRatio,
                                 penMaskAtlas, directParameters, workspace, execution,
                                 &coveredPixels, &boundingPixels);
+                            if (applied && coveredPixels == 0)
+                                continue;
                             if (applied) {
                                 if (execution.forceDenseMask) {
                                     ++g_filterDiagnostics.denseDispatchCount;
@@ -3431,7 +3466,8 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                             QImage& mask =
                                 workspace.alphaScratch(maskPixels.size(), devicePixelRatio);
                             if (mask.isNull()) {
-                                continue;
+                                complete = false;
+                                break;
                             }
                             generatedMask = &mask;
                             mask.fill(0);
@@ -3454,15 +3490,13 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                                 maskPainter.fillPath(filterPath(filterIndex), Qt::white);
                             }
                             maskPainter.end();
-                            if (hasPenFilter) {
-                                try {
-                                    generatedScan = compositePenTilesIntoMask(
-                                        mask, maskPixels, surfaceGeometry.pixelBounds,
-                                        group.indices, sceneItems, displayInfo, devicePixelRatio,
-                                        penMaskAtlas, execution, onlyPenFilters);
-                                } catch (const std::bad_alloc&) {
-                                    continue;
-                                }
+                            if (hasPenFilter &&
+                                !compositePenTilesIntoMask(
+                                    mask, maskPixels, surfaceGeometry.pixelBounds, group.indices,
+                                    sceneItems, displayInfo, devicePixelRatio, penMaskAtlas,
+                                    execution, onlyPenFilters, generatedScan)) {
+                                complete = false;
+                                break;
                             }
                             const std::size_t effectPixels =
                                 static_cast<std::size_t>(maskPixels.width()) *
@@ -3512,7 +3546,8 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                         }
                     }
                     if (!applied) {
-                        continue;
+                        complete = false;
+                        break;
                     }
                     ++g_filterDiagnostics.effectDispatchCount;
                     g_filterDiagnostics.batchedFilterCount += group.indices.size() - 1;
@@ -3524,6 +3559,9 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
             }
             if (scenePainter.isActive())
                 scenePainter.end();
+            // A failed kernel may have left unfiltered source pixels in scratch.
+            if (!complete)
+                break;
             const StageTimer presentationTimer{g_filterDiagnostics.presentationNanoseconds};
             painter.save();
             painter.setClipRegion(exposedRegion.intersected(QRegion(surfaceBounds)),
@@ -3571,7 +3609,7 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
         g_filterDiagnostics.workingSurfacePixelCount = g_filterDiagnostics.totalWorkingPixelCount;
         g_filterDiagnostics.layerCount = g_filterDiagnostics.filterLayerCount;
         g_filterDiagnostics.filterPassCount = g_filterDiagnostics.effectDispatchCount;
-        return;
+        return complete;
     }
     if (!plan.restorationIndices.empty()) {
         painter.save();
@@ -3599,7 +3637,7 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
                               request.baseImageSources, cacheNamespace, request.textPaintCache);
             }
         }
-        return;
+        return true;
     }
     for (std::uint32_t index = 0; index < sceneItemCount; ++index) {
         const SnowCanvasSceneItem& item = sceneItems[index];
@@ -3609,6 +3647,7 @@ void renderSceneItemsImpl(const SceneRenderRequest& request) {
         drawSceneItem(painter, displayInfo, item, request.smartErase, request.baseImageSources,
                       cacheNamespace, request.textPaintCache);
     }
+    return true;
 }
 } // namespace
 

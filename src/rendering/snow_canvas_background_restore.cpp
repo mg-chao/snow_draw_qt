@@ -108,21 +108,23 @@ QRect physicalCoverage(const QRectF& logical, const QRect& physicalBounds, qreal
 
 } // namespace
 
-bool hasCoverage(const SnowCanvasSceneItem& item,
-                 const snow_canvas_renderer::FilterFrameInfo& geometry,
-                 const SceneDisplayInfo& info, const QRect& physicalBounds, qreal dpr,
-                 snow_canvas_pen_mask::PenMaskAtlas& atlas,
-                 const snow_canvas_filter_render::ExecutionOptions& execution) {
+Coverage coverage(const SnowCanvasSceneItem& item,
+                  const snow_canvas_renderer::FilterFrameInfo& geometry,
+                  const SceneDisplayInfo& info, const QRect& physicalBounds, qreal dpr,
+                  snow_canvas_pen_mask::PenMaskAtlas& atlas,
+                  const snow_canvas_filter_render::ExecutionOptions& execution) {
     const QRect pixels = physicalCoverage(geometry.logicalBounds, physicalBounds, dpr);
     if (item.is_free_draw == 0 || pixels.isEmpty()) {
-        return !pixels.isEmpty();
+        return pixels.isEmpty() ? Coverage::Empty : Coverage::Occupied;
     }
     for (int tileY = tileCoordinate(pixels.top()); tileY <= tileCoordinate(pixels.bottom());
          ++tileY) {
         for (int tileX = tileCoordinate(pixels.left()); tileX <= tileCoordinate(pixels.right());
              ++tileX) {
             const auto tile = atlas.tile(item, tileX, tileY, info, dpr, execution);
-            if (!tile || !tile->occupied) {
+            if (!tile)
+                return Coverage::Failed;
+            if (!tile->occupied) {
                 continue;
             }
             for (const auto& span : tile->spans) {
@@ -130,12 +132,12 @@ bool hasCoverage(const SnowCanvasSceneItem& item,
                 if (y >= pixels.top() && y <= pixels.bottom() &&
                     tile->physicalOrigin.x() + span.endX > pixels.left() &&
                     tile->physicalOrigin.x() + span.beginX <= pixels.right()) {
-                    return true;
+                    return Coverage::Occupied;
                 }
             }
         }
     }
-    return false;
+    return Coverage::Empty;
 }
 
 QImage originalBackground(const snow_canvas_renderer::SceneRenderRequest& request,
@@ -235,7 +237,9 @@ bool apply(const QImage& original, QImage& destination, const SnowCanvasSceneIte
             for (int tileX = tileCoordinate(pixels.left()); tileX <= tileCoordinate(pixels.right());
                  ++tileX) {
                 const auto tile = atlas.tile(item, tileX, tileY, info, dpr, execution);
-                if (!tile || !tile->occupied) {
+                if (!tile)
+                    return false;
+                if (!tile->occupied) {
                     continue;
                 }
                 for (const auto& span : tile->spans) {

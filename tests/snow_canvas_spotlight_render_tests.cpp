@@ -142,10 +142,9 @@ QImage renderSceneImage(snow_canvas_renderer::SceneRenderRequest request, bool t
     painter.setRenderHints(hints);
     painter.setClipRegion(request.exposedRegion);
     request.painter = &painter;
-    if (tiled)
-        snow_canvas_renderer::renderSceneItemsTiled(request);
-    else
-        snow_canvas_renderer::renderSceneItems(request);
+    require(tiled ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                  : snow_canvas_renderer::renderSceneItems(request),
+            "render the complete scene");
     painter.end();
     return image;
 }

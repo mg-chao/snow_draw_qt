@@ -85,6 +85,7 @@ struct RenderFixture {
     SnowCanvasCustomRenderer* renderer = nullptr;
     SnowCanvasRenderContext::Purpose purpose = SnowCanvasRenderContext::Purpose::Widget;
     bool clearBackground = false;
+    bool expectComplete = true;
     std::uint64_t revision = 0;
 
     explicit RenderFixture(QSize logicalSize = {160, 120}, qreal dpr = 1.0)
@@ -140,11 +141,9 @@ struct RenderFixture {
         request.cacheNamespace = this;
         request.clearBackgroundEnabled = clearBackground;
         request.executionPlan = &plan;
-        if (tiled) {
-            snow_canvas_renderer::renderSceneItemsTiled(request);
-        } else {
-            snow_canvas_renderer::renderSceneItems(request);
-        }
+        const bool complete = tiled ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                                    : snow_canvas_renderer::renderSceneItems(request);
+        require(complete == expectComplete, "unexpected eraser scene completion status");
         painter.end();
         return image;
     }

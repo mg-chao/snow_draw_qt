@@ -1612,10 +1612,9 @@ void cachedFiltersPreserveTransparentBackdrops() {
                     request.cacheNamespace = &namespaceToken;
                     request.clearBackgroundEnabled = false;
                     request.enableFilterTileCache = mode != 0;
-                    if (mode == 2)
-                        snow_canvas_renderer::renderSceneItemsTiled(request);
-                    else
-                        snow_canvas_renderer::renderSceneItems(request);
+                    require(mode == 2 ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                                      : snow_canvas_renderer::renderSceneItems(request),
+                            "render the complete scene");
                     painter.end();
                     return output;
                 };
@@ -1780,7 +1779,8 @@ void penSpatialFiltersUseSingleImmutableSource() {
         request.cacheNamespace = tiled ? &cacheNamespace : nullptr;
         if (tiled) {
             snow_canvas_filter_tile_cache::clear();
-            snow_canvas_renderer::renderSceneItemsTiled(request);
+            require(snow_canvas_renderer::renderSceneItemsTiled(request),
+                    "render every requested tile");
             snow_canvas_filter_tile_cache::clear();
         } else {
             snow_canvas_renderer::renderSceneItems(request);
@@ -3386,11 +3386,9 @@ void explicitRenderPlanValidatesBoundariesAndCrops() {
             request.exposedRegion = region;
             request.executionPlan = &execution;
             request.cacheNamespace = &token;
-            if (tiled) {
-                snow_canvas_renderer::renderSceneItemsTiled(request);
-            } else {
-                snow_canvas_renderer::renderSceneItems(request);
-            }
+            require(tiled ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                          : snow_canvas_renderer::renderSceneItems(request),
+                    "render the complete scene");
             require(snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread()
                             .executionPlanBuildCount == 0,
                     "paints with a retained execution plan must not rebuild it");
@@ -3459,11 +3457,9 @@ void mixedEffectsPreservePaintOrderAcrossTiles() {
             request.sceneItemCount = static_cast<std::uint32_t>(items.size());
             request.exposedRegion = region;
             request.cacheNamespace = &cacheToken;
-            if (tiled) {
-                snow_canvas_renderer::renderSceneItemsTiled(request);
-            } else {
-                snow_canvas_renderer::renderSceneItems(request);
-            }
+            require(tiled ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                          : snow_canvas_renderer::renderSceneItems(request),
+                    "render the complete scene");
         }
         snow_canvas_filter_tile_cache::clear();
         return image;
@@ -3791,7 +3787,8 @@ void retainedFilterTilesRenderWithoutReopeningAnActivePainter() {
                 request.exposedRegion = QRegion(QRect(QPoint(), logicalSize));
                 request.backgroundImage = &background;
                 request.cacheNamespace = &namespaceToken;
-                snow_canvas_renderer::renderSceneItemsTiled(request);
+                require(snow_canvas_renderer::renderSceneItemsTiled(request),
+                        "render every requested tile");
                 painter.end();
                 return image;
             };
@@ -3936,11 +3933,9 @@ renderSparseFilterDamage(const SnowCanvasSceneItem& item, const SceneDisplayInfo
     request.workspace = &workspace;
     request.diagnostics = &result.diagnostics;
     request.cacheNamespace = cacheNamespace;
-    if (tiled) {
-        snow_canvas_renderer::renderSceneItemsTiled(request);
-    } else {
-        snow_canvas_renderer::renderSceneItems(request);
-    }
+    require(tiled ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                  : snow_canvas_renderer::renderSceneItems(request),
+            "render the complete scene");
     painter.end();
     result.backdropExposures = backdrop.exposedRegions;
     return result;
@@ -4138,11 +4133,9 @@ void tiledFiltersCoverFractionalDevicePixels() {
                 request.backgroundContext = &context;
                 request.workspace = &workspace;
                 request.cacheNamespace = &namespaceToken;
-                if (tiled) {
-                    snow_canvas_renderer::renderSceneItemsTiled(request);
-                } else {
-                    snow_canvas_renderer::renderSceneItems(request);
-                }
+                require(tiled ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                              : snow_canvas_renderer::renderSceneItems(request),
+                        "render the complete scene");
                 painter.end();
                 return output;
             };
@@ -4211,10 +4204,12 @@ void tiledRenderMatchesFullRender() {
         QImage tiled(surfaceSize, QImage::Format_ARGB32_Premultiplied);
         tiled.fill(Qt::transparent);
         QPainter tiledPainter(&tiled);
-        snow_canvas_renderer::renderSceneItemsTiled(snow_canvas_renderer::SceneRenderRequest{
-            &tiledPainter, &displayInfo, items,    1,       all,      nullptr, 0,
-            nullptr,       &backdrop,    &context, nullptr, nullptr,  {},      nullptr,
-            &renderToken,  nullptr,      false,    0,       QPoint(), true});
+        require(
+            snow_canvas_renderer::renderSceneItemsTiled(snow_canvas_renderer::SceneRenderRequest{
+                &tiledPainter, &displayInfo, items,    1,       all,      nullptr, 0,
+                nullptr,       &backdrop,    &context, nullptr, nullptr,  {},      nullptr,
+                &renderToken,  nullptr,      false,    0,       QPoint(), true}),
+            "render the tiled backdrop");
         tiledPainter.end();
 
         std::size_t mismatched = 0;
@@ -4326,11 +4321,9 @@ SerialNumberFontRenderResult renderSerialNumberWithFont(
                                           QTransform(), dpr};
     request.backgroundRenderer = backdrop;
     request.backgroundContext = backdrop != nullptr ? &context : nullptr;
-    if (tiled) {
-        snow_canvas_renderer::renderSceneItemsTiled(request);
-    } else {
-        snow_canvas_renderer::renderSceneItems(request);
-    }
+    require(tiled ? snow_canvas_renderer::renderSceneItemsTiled(request)
+                  : snow_canvas_renderer::renderSceneItems(request),
+            "render the complete scene");
     painter.end();
     return result;
 }

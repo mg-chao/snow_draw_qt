@@ -1,7 +1,9 @@
 #include "snow_canvas_reference_scene_fixture.h"
+#include "snow_canvas_reference_scene.h"
 #include "snow_canvas_display_cache.h"
 #include "snow_canvas_filter_render.h"
 #include "snow_canvas_filter_tile_cache.h"
+#include "snow_canvas_pen_mask_atlas.h"
 #include "snow_canvas_text_paint_cache.h"
 #include <QKeyEvent>
 #include <QFontDatabase>
@@ -12,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPaintEvent>
+#include <QScopedValueRollback>
 
 namespace {
 QImage scaledReference(const Fixture& fixture, const QImage& reference, double dpr = 1.0,
@@ -75,6 +78,116 @@ void textRefinementReplacesCachedFilterSurfaces() {
         canvas.clearRenderState();
         require(refined == fixture.render(),
                 "settled filtered pixels match a fresh full-quality frame");
+    }
+}
+
+void failedReferenceFilterHidesSourceAndRetries() {
+    Fixture fixture({192, 220}, {0, 0, 192, 220});
+    auto& reference = fixture.renderer.reference;
+    reference.presentation = SnowCanvasFilterRenderReference::Presentation::Composite;
+    require(
+        !fixture.runtime
+             .applyAnnotationTransaction(QByteArrayLiteral(
+                 R"({"version":1,"operations":[{"type":"rectangle_filter","bounds":[60,70,80,100],"style":{"filter":"gaussian_blur","strength":0.5}}]})"))
+             .isEmpty(),
+        "create blur for reference allocation failure");
+    SnowCanvasReferenceScene scene;
+    snow_canvas_filter_render::RenderWorkspace workspace;
+    using RenderResult = SnowCanvasReferenceScene::RenderResult;
+    const auto render = [&](RenderResult expectedResult = RenderResult::Complete) {
+        QImage image(fixture.renderer.image.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        snow_canvas_renderer::SceneRenderRequest request;
+        request.painter = &painter;
+        request.backgroundRenderer = &fixture.renderer;
+        request.exposedRegion = image.rect();
+        request.clearBackgroundEnabled = false;
+        request.workspace = &workspace;
+        require(scene.render(snow_canvas_runtime::Access::handle(fixture.runtime), reference,
+                             request, {}) == expectedResult,
+                "reference presentation reports whether all passes completed");
+        painter.end();
+        return image;
+    };
+    const auto expected = render();
+    const QPoint sample(93, 109);
+    require(expected.pixel(sample) != fixture.renderer.image.pixel(sample) &&
+                qAlpha(expected.pixel(sample)) == 255,
+            "a successful blur changes the reference sample");
+    for (bool copy : {false, true}) {
+        reference.replacesReferenceBackground = copy;
+        scene.clearRenderState();
+        workspace.setAllocationFailureForTests(true);
+        const auto failed = render(RenderResult::Incomplete);
+        require(!qAlpha(failed.pixel(sample)) &&
+                    failed.pixel(5, 5) == fixture.renderer.image.pixel(5, 5),
+                "allocation failure hides filter input and preserves unaffected output");
+        workspace.setAllocationFailureForTests(false);
+        require(render() == expected, "the next paint retries an incomplete reference");
+        require(render() == expected, "cache the recovered reference");
+        requireReuse(snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread());
+    }
+}
+
+void contentSnapshotRejectsIncompleteScenes() {
+    using snow_canvas_pen_mask::tilesBeforeFailure;
+    for (const bool reference : {false, true}) {
+        // Span multiple tiles so later successful tiles cannot hide an earlier failure.
+        Fixture fixture({640, 240}, {0, 0, 640, 240});
+        fixture.renderer.enabled = reference;
+        fixture.filter(SnowCanvasFilterType::Mosaic, true, 1.0);
+        const auto snapshot = [&] {
+            return fixture.canvas.renderContentToImage(fixture.canvas.size());
+        };
+        const auto expected = snapshot();
+        require(!expected.isNull() && expected != fixture.renderer.image,
+                "the snapshot contains the pen effect");
+        fixture.canvas.clearRenderState();
+        {
+            QScopedValueRollback failure(tilesBeforeFailure, 1);
+            require(snapshot().isNull() && tilesBeforeFailure == -1,
+                    "an incomplete scene must not reach the color sampler");
+        }
+        require(snapshot() == expected, "retry the entire snapshot without a scene edit");
+    }
+}
+
+void penMaskFailureRejectsExportAndRetriesReference() {
+    using snow_canvas_pen_mask::tilesBeforeFailure;
+    for (const auto tool : {SnowCanvasTool::PenFilter, SnowCanvasTool::BrushEraser}) {
+        for (const auto type : {SnowCanvasFilterType::Mosaic, SnowCanvasFilterType::GaussianBlur}) {
+            Fixture fixture({192, 220}, {0, 0, 192, 220});
+            fixture.filter(type, tool == SnowCanvasTool::PenFilter, 1.0);
+            if (tool == SnowCanvasTool::BrushEraser)
+                fixture.draw(tool, {32, 48}, {152, 160});
+            const auto bounds = fixture.renderer.reference.canvasRect;
+            const QList<CanvasExportSource> sources{{fixture.renderer.image, bounds}};
+            const auto exportImage = [&] {
+                return fixture.runtime.renderToImage(bounds, fixture.renderer.image.size(),
+                                                     sources);
+            };
+            const auto expected = exportImage();
+            require(!expected.isNull() && expected != fixture.renderer.image,
+                    "the pen scene changes the source before fault injection");
+            for (int successfulTiles : {0, 1}) {
+                QScopedValueRollback failure(tilesBeforeFailure, successfulTiles);
+                require(exportImage().isNull() && tilesBeforeFailure == -1,
+                        "one missing pen tile invalidates the entire export");
+            }
+            require(exportImage() == expected,
+                    "export recovers after a transient pen mask failure");
+            fixture.canvas.clearRenderState();
+            {
+                QScopedValueRollback failure(tilesBeforeFailure, 1);
+                require(fixture.render() != expected && tilesBeforeFailure == -1,
+                        "a partial pen mask cannot produce a completed reference");
+            }
+            require(fixture.render() == expected,
+                    "retry the failed reference without a scene edit");
+            require(fixture.render() == expected, "reuse the recovered reference");
+            requireReuse(snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread());
+        }
     }
 }
 
@@ -448,8 +561,9 @@ void replacingPristineBackgroundReleasesPreviousGenerations() {
     fixture.draw(SnowCanvasTool::RectangleEraser, {30, 25}, {120, 95});
     fixture.render();
     const auto retained = snow_canvas_filter_tile_cache::retainedBytes();
-    require(retained >= static_cast<std::size_t>(fixture.renderer.image.sizeInBytes()),
-            "first render retains one pristine image");
+    require(retained > 0 &&
+                retained <= static_cast<std::size_t>(fixture.renderer.image.sizeInBytes()),
+            "first render retains the pristine pixels needed for restoration");
     for (const QColor color : {QColor(Qt::red), QColor(Qt::green), QColor(Qt::blue)}) {
         fixture.renderer.image.fill(color);
         ++fixture.renderer.revision;
@@ -601,6 +715,83 @@ void reducedBlurRepaintsItsSamplingMargins() {
         true);
 }
 
+void narrowBackdropChangesLimitFilterSurfaces(bool restore) {
+    Fixture fixture({192, 2048}, {0, 0, 192, 2048});
+    require(
+        !fixture.runtime
+             .applyAnnotationTransaction(QByteArrayLiteral(
+                 R"({"version":1,"operations":[{"type":"rectangle_filter","bounds":[60,970,80,100],"style":{"filter":"gaussian_blur","strength":0.5}}]})"))
+             .isEmpty(),
+        "create a local blur in the middle of the backdrop");
+    QApplication::processEvents();
+    if (restore)
+        fixture.draw(SnowCanvasTool::RectangleEraser, {76, 982}, {124, 1030});
+    fixture.renderer.enabled = false;
+    const auto expected = fixture.render();
+    fixture.renderer.enabled = true;
+    fixture.canvas.clearRenderState();
+    const auto before = fixture.render();
+    const auto initial = snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread();
+    require(before == expected && initial.referenceSceneBuildCount == 1 &&
+                initial.totalWorkingPixelCount > 0 &&
+                initial.totalWorkingPixelCount < initial.referenceSceneUpdatedPixels / 2,
+            "a full reference rebuild matches direct painting with local filter scratch");
+    const QRect strip(78, 0, 40, 2048);
+    QPainter painter(&fixture.renderer.image);
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.fillRect(strip, QColor(200, 20, 90, 110));
+    painter.end();
+    // A temporary crop preview changes the eraser source without replacing
+    // the document. Mirror the editor's cache policy during the preview.
+    fixture.renderer.cacheOriginal = false;
+    fixture.renderer.reference.replacesReferenceBackground = true;
+    fixture.canvas.updateBackdrop(strip);
+    const auto incremental = fixture.render();
+    const auto diagnostics = snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread();
+    require(fixture.renderer.backgroundCopies == (restore ? 0 : 1),
+            "a partial update replaces only the unfiltered portion unless erasers need the source");
+    require(diagnostics.totalWorkingPixelCount > 0 &&
+                diagnostics.totalWorkingPixelCount < diagnostics.referenceSceneUpdatedPixels,
+            "only the short section near the filter needs a scratch surface");
+    require(before.pixel(90, 10) != incremental.pixel(90, 10) &&
+                before.pixel(90, 1000) != incremental.pixel(90, 1000),
+            "repaint both filtered and unfiltered portions of a transparent strip");
+    fixture.renderer.reference.replacesReferenceBackground = false;
+    fixture.canvas.clearRenderState();
+    require(incremental == fixture.render(), "split backdrop damage matches a fresh reference");
+}
+
+void separatedFiltersKeepIndependentSurfaces() {
+    Fixture fixture({192, 2048}, {0, 0, 192, 2048});
+    require(
+        !fixture.runtime
+             .applyAnnotationTransaction(QByteArrayLiteral(
+                 R"({"version":1,"operations":[{"type":"rectangle_filter","bounds":[60,70,80,100],"style":{"filter":"gaussian_blur","strength":0.5}},{"type":"rectangle_filter","bounds":[60,1850,80,100],"style":{"filter":"gaussian_blur","strength":0.5}}]})"))
+             .isEmpty(),
+        "create two distant filters");
+    QApplication::processEvents();
+    fixture.renderer.enabled = false;
+    const auto expected = fixture.render();
+    fixture.renderer.enabled = true;
+    fixture.canvas.clearRenderState();
+    require(fixture.render() == expected, "separated filter surfaces match direct painting");
+    const auto initial = snow_canvas_renderer::filterRenderDiagnosticsForCurrentThread();
+    require(initial.surfaceComponentCount == 2 &&
+                initial.totalWorkingPixelCount < initial.referenceSceneUpdatedPixels / 2,
+            "distant filters do not allocate scratch for the pixels between them");
+    fixture.renderer.reference.replacesReferenceBackground = true;
+    fixture.renderer.image.fill(QColor(50, 20, 110, 80));
+    ++fixture.renderer.revision;
+    const auto replaced = fixture.render();
+    require(fixture.renderer.backgroundCopies == 1,
+            "a single image initializes the reference once");
+    fixture.renderer.reference.replacesReferenceBackground = false;
+    fixture.canvas.clearRenderState();
+    require(fixture.render() == replaced &&
+                replaced.pixel(30, 1000) == fixture.renderer.image.pixel(30, 1000),
+            "copying translucent pixels replaces the previous frame and matches a fresh clear");
+}
+
 void editsAboveBlurStayLocal() {
     Fixture fixture({448, 320}, {0, 0, 448, 320});
     fixture.renderer.image.fill(Qt::black);
@@ -736,6 +927,9 @@ int main(int argc, char** argv) {
     QFontDatabase::addApplicationFont(QStringLiteral("C:/Windows/Fonts/arial.ttf"));
 #endif
     textRefinementReplacesCachedFilterSurfaces();
+    failedReferenceFilterHidesSourceAndRetries();
+    contentSnapshotRejectsIncompleteScenes();
+    penMaskFailureRejectsExportAndRetriesReference();
     filtersScaleTheirReferencePixels();
     sourceOrderingAndRetinaReferenceStayStable();
     contentChangesReplaceTheSurface();
@@ -754,6 +948,9 @@ int main(int argc, char** argv) {
     editsBeneathFiltersPreserveSamplingAtImageEdges();
     reducedBlurRepaintsItsSamplingMargins();
     editsAboveBlurStayLocal();
+    narrowBackdropChangesLimitFilterSurfaces(false);
+    narrowBackdropChangesLimitFilterSurfaces(true);
+    separatedFiltersKeepIndependentSurfaces();
     successiveEmbossPassesRepaintAtReducedZoom(false);
     successiveEmbossPassesRepaintAtReducedZoom(true);
     growingPenStrokesMatchFreshReferencePixels(

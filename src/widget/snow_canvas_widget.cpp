@@ -3130,6 +3130,7 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
             snow_canvas_renderer::clearSurface(
                 painter, widget.rect(), cache.sceneInfo().clear_color, installedCustomRenderer);
     };
+    bool complete = true;
     if (canvasContentIsVisible) {
         const SnowCanvasRenderContext tileContext = renderContext(painter, exposedRegion, purpose);
         const QList<SnowCanvasBaseImageSource> baseImageSources =
@@ -3174,11 +3175,12 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
         sceneRequest.hasSpotlightRenderArea = decorationAreas.spotlight.has_value();
         if (!reference.has_value())
             referenceScene.reset();
-        const bool referenceRendered =
-            reference.has_value() &&
-            referenceScene.render(runtimeBinding.engine(), *reference, sceneRequest,
-                                  tileContext.canvasToViewTransform);
-        if (!referenceRendered) {
+        using RenderResult = SnowCanvasReferenceScene::RenderResult;
+        const auto result =
+            reference ? referenceScene.render(runtimeBinding.engine(), *reference, sceneRequest,
+                                              tileContext.canvasToViewTransform)
+                      : RenderResult::NotUsed;
+        if (result == RenderResult::NotUsed) {
             sceneRequest.filterTileContentKey = sceneCacheContentKey(
                 cache.sceneInfo(), installedCustomRenderer, canvasClearBackgroundEnabled,
                 painterDevicePixelRatio(painter, widget), widget.size(), purpose);
@@ -3188,7 +3190,9 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
                 sceneRequest.backgroundRenderer = nullptr;
                 sceneRequest.backgroundContext = nullptr;
             }
-            snow_canvas_renderer::renderSceneItemsTiled(sceneRequest);
+            complete = snow_canvas_renderer::renderSceneItemsTiled(sceneRequest);
+        } else {
+            complete = result == RenderResult::Complete;
         }
         if (sceneRequest.textPaintCache &&
             textQuality == snow_canvas_text_render::PaintQuality::Exact &&
@@ -3227,7 +3231,7 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
     const SnowCanvasRenderContext context = renderContext(painter, exposedRegion, purpose);
     renderAfterCanvas(painter, context);
 
-    return true;
+    return complete;
 }
 
 WatermarkDisplayInfo SnowCanvasWidget::Impl::presentedWatermark() const {

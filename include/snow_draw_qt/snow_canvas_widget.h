@@ -66,6 +66,8 @@ class SnowCanvasWidget : public QWidget {
     // Customize semantic crosshair cursors without changing the cursor layers.
     // An empty factory preserves the platform crosshair; the result is cached per display scale.
     void setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory);
+    bool cursorStrokePreviewEnabled() const;
+    void setCursorStrokePreviewEnabled(bool enabled);
 
     // Apply a property patch without recording a user preference (restoration/replication).
     bool applyStyleEdit(const SnowCanvasStyleEdit& edit);

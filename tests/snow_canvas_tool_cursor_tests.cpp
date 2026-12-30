@@ -345,6 +345,39 @@ void changesArePublishedOncePerViewport() {
     canvas.checkSample(Qt::blue, 10);
 }
 
+void cursorStrokePreviewFollowsPreferenceWithoutPointerInput() {
+    SnowCanvasRuntime runtime;
+    QWidget host;
+    Canvas canvas(runtime, host, QCursor(Qt::CrossCursor));
+    const auto plain = canvas.cursor();
+    require(canvas.cursorStrokePreviewEnabled(), "drawing crosshairs default to a stroke preview");
+    canvas.setCursorStrokePreviewEnabled(false);
+    canvas.clearCursorForLayer(SnowCanvasCursorLayer::Host);
+    canvas.stroke(Qt::blue, 4);
+    require(canvas.cursor() == plain && canvas.previewRequests == 0,
+            "a disabled preview must reuse the plain crosshair without requesting artwork");
+
+    canvas.setCursorStrokePreviewEnabled(true);
+    canvas.checkSample(Qt::blue, 4);
+    canvas.setCursorStrokePreviewEnabled(false);
+    require(canvas.cursor() == plain,
+            "disabling a visible sample immediately restores the crosshair");
+    const int before = canvas.changes;
+    canvas.stroke(Qt::red, 10);
+    require(canvas.setViewportCamera(320, 240, 2.0), "zoom to a numeric width preview");
+    require(canvas.cursor() == plain && canvas.changes == before,
+            "stroke and zoom changes must not show a sample or numeric width while disabled");
+    canvas.setCursorStrokePreviewEnabled(true);
+    require(canvas.cursor() != plain, "restore the wide stroke label");
+    require(canvas.setViewportCamera(320, 240, 1.0), "return to a color sample");
+    canvas.checkSample(Qt::red, 10);
+
+    require(canvas.setCanvasTool(SnowCanvasTool::FreeDraw), "activate brush cursor");
+    const auto brush = canvas.cursor();
+    canvas.setCursorStrokePreviewEnabled(false);
+    require(canvas.cursor() == brush, "the preview setting must not replace the brush cursor");
+}
+
 void hostOverridesDeferRendering() {
     SnowCanvasRuntime runtime;
     QWidget host;
@@ -436,6 +469,7 @@ int main(int argc, char** argv) {
     sharedPreferencesRespectGestureColors();
     endpointEditingUsesPlainCrosshair();
     changesArePublishedOncePerViewport();
+    cursorStrokePreviewFollowsPreferenceWithoutPointerInput();
     hostOverridesDeferRendering();
     resumingInteractionRespectsToolCursorOverrides();
     passiveViewsReleaseToolCursorsOnReset();

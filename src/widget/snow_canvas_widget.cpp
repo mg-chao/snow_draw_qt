@@ -408,6 +408,12 @@ struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
     void setCursorForLayer(SnowCanvasCursorLayer layer, const QCursor& cursor);
     void clearCursorForLayer(SnowCanvasCursorLayer layer);
     void setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory);
+    bool cursorStrokePreviewEnabled() const {
+        return cursorController.cursorStrokePreviewEnabled();
+    }
+    void setCursorStrokePreviewEnabled(bool enabled) {
+        cursorController.setCursorStrokePreviewEnabled(enabled);
+    }
     void refreshToolCursor();
     std::optional<SnowCursorStyle> updateSymbolCursor();
     void refreshSerialNumberCursor();
@@ -1083,6 +1089,14 @@ void SnowCanvasWidget::Impl::setCrosshairCursorFactory(SnowCanvasCrosshairCursor
 
 void SnowCanvasWidget::setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory) {
     m_impl->setCrosshairCursorFactory(std::move(factory));
+}
+
+bool SnowCanvasWidget::cursorStrokePreviewEnabled() const {
+    return m_impl->cursorStrokePreviewEnabled();
+}
+
+void SnowCanvasWidget::setCursorStrokePreviewEnabled(bool enabled) {
+    m_impl->setCursorStrokePreviewEnabled(enabled);
 }
 
 SnowCanvasStyleToolbarState SnowCanvasWidget::Impl::canvasStyleToolbarState() const {

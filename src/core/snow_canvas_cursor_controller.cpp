@@ -36,6 +36,13 @@ void SnowCanvasCursorController::setCrosshairCursorFactory(
     applyResolvedCursor(m_widget.devicePixelRatioF());
 }
 
+void SnowCanvasCursorController::setCursorStrokePreviewEnabled(bool enabled) {
+    if (m_cursorStrokePreviewEnabled == enabled)
+        return;
+    m_cursorStrokePreviewEnabled = enabled;
+    applyResolvedCursor(m_widget.devicePixelRatioF());
+}
+
 void SnowCanvasCursorController::discardToolOverride() {
     m_toolOverride.reset();
 }
@@ -106,8 +113,8 @@ QCursor SnowCanvasCursorController::plainCursor(const QCursor& cursor) {
 QCursor SnowCanvasCursorController::drawingCrosshair() {
     // The camera already maps canvas units to logical pixels, just as for scene strokes.
     const double viewWidth = m_stroke.width * m_zoom;
-    if (!m_crosshairCursorFactory || !m_stroke.color || !m_stroke.color->alpha() ||
-        !std::isfinite(viewWidth) || viewWidth <= 0.0)
+    if (!m_cursorStrokePreviewEnabled || !m_crosshairCursorFactory || !m_stroke.color ||
+        !m_stroke.color->alpha() || !std::isfinite(viewWidth) || viewWidth <= 0.0)
         return plainCursor(QCursor(Qt::CrossCursor));
 
     auto& crosshairs = m_cache.crosshairs;

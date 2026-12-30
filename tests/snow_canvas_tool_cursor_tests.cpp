@@ -31,8 +31,8 @@ class Canvas final : public SnowCanvasWidget {
         resize(640, 480);
         if (hostCursor)
             setCursorForLayer(SnowCanvasCursorLayer::Host, *hostCursor);
-        setCrosshairCursorFactory([this](qreal dpr, SnowCanvasCrosshairKind kind) {
-            if (kind == SnowCanvasCrosshairKind::StrokePreview)
+        setCrosshairCursorFactory([this](qreal dpr, SnowCanvasCrosshairArtwork request) {
+            if (request == SnowCanvasCrosshairArtwork::CompositableBitmap)
                 ++previewRequests;
             QPixmap artwork(qCeil(9 * dpr), qCeil(9 * dpr));
             artwork.setDevicePixelRatio(dpr);
@@ -345,21 +345,23 @@ void changesArePublishedOncePerViewport() {
     canvas.checkSample(Qt::blue, 10);
 }
 
-void cursorStrokePreviewFollowsPreferenceWithoutPointerInput() {
+void drawingCursorModeFollowsPreferenceWithoutPointerInput() {
+    using Mode = SnowCanvasDrawingCursorMode;
     SnowCanvasRuntime runtime;
     QWidget host;
     Canvas canvas(runtime, host, QCursor(Qt::CrossCursor));
     const auto plain = canvas.cursor();
-    require(canvas.cursorStrokePreviewEnabled(), "drawing crosshairs default to a stroke preview");
-    canvas.setCursorStrokePreviewEnabled(false);
+    require(canvas.drawingCursorMode() == Mode::StrokePreview,
+            "drawing crosshairs default to a stroke preview");
+    canvas.setDrawingCursorMode(Mode::Plain);
     canvas.clearCursorForLayer(SnowCanvasCursorLayer::Host);
     canvas.stroke(Qt::blue, 4);
     require(canvas.cursor() == plain && canvas.previewRequests == 0,
             "a disabled preview must reuse the plain crosshair without requesting artwork");
 
-    canvas.setCursorStrokePreviewEnabled(true);
+    canvas.setDrawingCursorMode(Mode::StrokePreview);
     canvas.checkSample(Qt::blue, 4);
-    canvas.setCursorStrokePreviewEnabled(false);
+    canvas.setDrawingCursorMode(Mode::Plain);
     require(canvas.cursor() == plain,
             "disabling a visible sample immediately restores the crosshair");
     const int before = canvas.changes;
@@ -367,15 +369,50 @@ void cursorStrokePreviewFollowsPreferenceWithoutPointerInput() {
     require(canvas.setViewportCamera(320, 240, 2.0), "zoom to a numeric width preview");
     require(canvas.cursor() == plain && canvas.changes == before,
             "stroke and zoom changes must not show a sample or numeric width while disabled");
-    canvas.setCursorStrokePreviewEnabled(true);
+    canvas.setDrawingCursorMode(Mode::StrokePreview);
     require(canvas.cursor() != plain, "restore the wide stroke label");
     require(canvas.setViewportCamera(320, 240, 1.0), "return to a color sample");
     canvas.checkSample(Qt::red, 10);
 
     require(canvas.setCanvasTool(SnowCanvasTool::FreeDraw), "activate brush cursor");
     const auto brush = canvas.cursor();
-    canvas.setCursorStrokePreviewEnabled(false);
+    canvas.setDrawingCursorMode(Mode::Plain);
     require(canvas.cursor() == brush, "the preview setting must not replace the brush cursor");
+}
+
+void brushTipUsesTheActiveStroke() {
+    using Mode = SnowCanvasDrawingCursorMode;
+    Fixture fixture;
+    auto& canvas = fixture.canvas;
+    const QColor blue(0, 0, 255, 128);
+    require(canvas.setCanvasTool(SnowCanvasTool::FreeDraw), "activate Brush for comparison");
+    canvas.stroke(blue, 4, SnowCanvasShapeKind::FreeDraw);
+    const auto brush = canvas.cursor();
+    canvas.stroke(Qt::red, 16, SnowCanvasShapeKind::FreeDraw);
+    require(canvas.cursor() != brush, "leave Brush with a different color and width");
+    require(canvas.setCanvasTool(SnowCanvasTool::Shape), "switch back to Rectangle");
+    canvas.stroke(blue, 4);
+    canvas.setDrawingCursorMode(Mode::BrushTipPreview);
+    const auto tip = canvas.cursor();
+    require(canvas.canvasTool() == SnowCanvasTool::Shape && tip.hotSpot() == brush.hotSpot() &&
+                tip.pixmap().toImage() == brush.pixmap().toImage(),
+            "the tip must match Brush at the rectangle's width and color, including alpha");
+    require(canvas.setViewportCamera(320, 240, 2.0) && canvas.cursor().hotSpot() == QPoint(16, 16),
+            "the brush tip must scale with canvas zoom");
+    canvas.setCursorForLayer(SnowCanvasCursorLayer::Host, QCursor(Qt::CrossCursor));
+    const auto plain = canvas.cursor();
+    canvas.stroke(Qt::transparent, 10);
+    require(canvas.cursor() == plain, "host crosshairs must stay plain");
+    canvas.clearCursorForLayer(SnowCanvasCursorLayer::Host);
+    const auto hollow = canvas.cursor();
+    const auto image = hollow.pixmap().toImage();
+    require(hollow.hotSpot() == QPoint(22, 22) &&
+                image.pixelColor(image.rect().center()).alpha() == 0,
+            "a transparent rectangle stroke must retain a hollow brush tip");
+    canvas.setDrawingCursorMode(Mode::StrokePreview);
+    require(canvas.cursor() == plain, "a transparent stroke has no stroke sample");
+    canvas.setDrawingCursorMode(Mode::BrushTipPreview);
+    require(canvas.cursor() == hollow, "the hollow tip returns without moving the pointer");
 }
 
 void hostOverridesDeferRendering() {
@@ -469,7 +506,8 @@ int main(int argc, char** argv) {
     sharedPreferencesRespectGestureColors();
     endpointEditingUsesPlainCrosshair();
     changesArePublishedOncePerViewport();
-    cursorStrokePreviewFollowsPreferenceWithoutPointerInput();
+    drawingCursorModeFollowsPreferenceWithoutPointerInput();
+    brushTipUsesTheActiveStroke();
     hostOverridesDeferRendering();
     resumingInteractionRespectsToolCursorOverrides();
     passiveViewsReleaseToolCursorsOnReset();

@@ -4,11 +4,13 @@
 #include <QCursor>
 #include <functional>
 
-// StrokePreview requests a bitmap of the same crosshair, with its original hotspot.
-// The canvas adds the stroke sample to this bitmap.
-enum class SnowCanvasCrosshairKind { Plain, StrokePreview };
+enum class SnowCanvasDrawingCursorMode { Plain, StrokePreview, BrushTipPreview };
+
+// A standalone cursor can be native. Composition needs equivalent bitmap artwork
+// with the same logical hotspot so the canvas can add the stroke sample.
+enum class SnowCanvasCrosshairArtwork { Standalone, CompositableBitmap };
 using SnowCanvasCrosshairCursorFactory =
-    std::function<QCursor(qreal devicePixelRatio, SnowCanvasCrosshairKind kind)>;
+    std::function<QCursor(qreal devicePixelRatio, SnowCanvasCrosshairArtwork artwork)>;
 
 // The same cursor is shared by canvas shapes and host-owned selection decorations.
 [[nodiscard]] QCursor snowCanvasCornerRadiusCursor(qreal devicePixelRatio = 1.0);

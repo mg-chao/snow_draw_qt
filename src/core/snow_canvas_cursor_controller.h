@@ -19,10 +19,10 @@ class SnowCanvasCursorController final {
     void setCursor(SnowCanvasCursorLayer layer, const QCursor& cursor);
     void clearCursor(SnowCanvasCursorLayer layer);
     void setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory);
-    bool cursorStrokePreviewEnabled() const {
-        return m_cursorStrokePreviewEnabled;
+    SnowCanvasDrawingCursorMode drawingCursorMode() const {
+        return m_drawingCursorMode;
     }
-    void setCursorStrokePreviewEnabled(bool enabled);
+    void setDrawingCursorMode(SnowCanvasDrawingCursorMode mode);
     bool hasHostCursor() const {
         return m_hostCursor.has_value();
     }
@@ -81,7 +81,10 @@ class SnowCanvasCursorController final {
     std::optional<QCursor> resolvedCursor();
     QCursor engineCursor(SnowCursorStyle style);
     QCursor plainCursor(const QCursor& cursor);
+    QCursor plainCrosshair();
     QCursor drawingCrosshair();
+    QCursor strokePreviewCursor(double viewWidth, const QColor& color);
+    QCursor brushCursor(double viewWidth);
 
     QWidget& m_widget;
     bool m_ownsWidgetCursor = false;
@@ -92,6 +95,6 @@ class SnowCanvasCursorController final {
     double m_zoom = 1.0;
     std::optional<SerialNumberPreview> m_serialNumberPreview;
     SnowCanvasCrosshairCursorFactory m_crosshairCursorFactory;
-    bool m_cursorStrokePreviewEnabled = true;
+    SnowCanvasDrawingCursorMode m_drawingCursorMode = SnowCanvasDrawingCursorMode::StrokePreview;
     CursorCache m_cache;
 };

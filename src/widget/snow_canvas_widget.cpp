@@ -407,12 +407,14 @@ struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
     bool setCanvasTool(SnowCanvasTool tool);
     void setCursorForLayer(SnowCanvasCursorLayer layer, const QCursor& cursor);
     void clearCursorForLayer(SnowCanvasCursorLayer layer);
-    void setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory);
-    bool cursorStrokePreviewEnabled() const {
-        return cursorController.cursorStrokePreviewEnabled();
+    void setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory) {
+        cursorController.setCrosshairCursorFactory(std::move(factory));
     }
-    void setCursorStrokePreviewEnabled(bool enabled) {
-        cursorController.setCursorStrokePreviewEnabled(enabled);
+    SnowCanvasDrawingCursorMode drawingCursorMode() const {
+        return cursorController.drawingCursorMode();
+    }
+    void setDrawingCursorMode(SnowCanvasDrawingCursorMode mode) {
+        cursorController.setDrawingCursorMode(mode);
     }
     void refreshToolCursor();
     std::optional<SnowCursorStyle> updateSymbolCursor();
@@ -1083,20 +1085,16 @@ void SnowCanvasWidget::clearCursorForLayer(SnowCanvasCursorLayer layer) {
     m_impl->clearCursorForLayer(layer);
 }
 
-void SnowCanvasWidget::Impl::setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory) {
-    cursorController.setCrosshairCursorFactory(std::move(factory));
-}
-
 void SnowCanvasWidget::setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory) {
     m_impl->setCrosshairCursorFactory(std::move(factory));
 }
 
-bool SnowCanvasWidget::cursorStrokePreviewEnabled() const {
-    return m_impl->cursorStrokePreviewEnabled();
+SnowCanvasDrawingCursorMode SnowCanvasWidget::drawingCursorMode() const {
+    return m_impl->drawingCursorMode();
 }
 
-void SnowCanvasWidget::setCursorStrokePreviewEnabled(bool enabled) {
-    m_impl->setCursorStrokePreviewEnabled(enabled);
+void SnowCanvasWidget::setDrawingCursorMode(SnowCanvasDrawingCursorMode mode) {
+    m_impl->setDrawingCursorMode(mode);
 }
 
 SnowCanvasStyleToolbarState SnowCanvasWidget::Impl::canvasStyleToolbarState() const {

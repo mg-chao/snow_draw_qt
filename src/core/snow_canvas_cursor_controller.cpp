@@ -36,10 +36,10 @@ void SnowCanvasCursorController::setCrosshairCursorFactory(
     applyResolvedCursor(m_widget.devicePixelRatioF());
 }
 
-void SnowCanvasCursorController::setCursorStrokePreviewEnabled(bool enabled) {
-    if (m_cursorStrokePreviewEnabled == enabled)
+void SnowCanvasCursorController::setDrawingCursorMode(SnowCanvasDrawingCursorMode mode) {
+    if (m_drawingCursorMode == mode)
         return;
-    m_cursorStrokePreviewEnabled = enabled;
+    m_drawingCursorMode = mode;
     applyResolvedCursor(m_widget.devicePixelRatioF());
 }
 
@@ -102,34 +102,62 @@ std::optional<QCursor> SnowCanvasCursorController::resolvedCursor() {
 }
 
 QCursor SnowCanvasCursorController::plainCursor(const QCursor& cursor) {
-    if (cursor.shape() != Qt::CrossCursor || !m_crosshairCursorFactory)
-        return cursor;
+    return cursor.shape() == Qt::CrossCursor ? plainCrosshair() : cursor;
+}
+
+QCursor SnowCanvasCursorController::plainCrosshair() {
+    if (!m_crosshairCursorFactory)
+        return QCursor(Qt::CrossCursor);
     auto& plain = m_cache.crosshairs.plain;
     if (!plain)
-        plain = m_crosshairCursorFactory(m_cache.devicePixelRatio, SnowCanvasCrosshairKind::Plain);
+        plain = m_crosshairCursorFactory(m_cache.devicePixelRatio,
+                                         SnowCanvasCrosshairArtwork::Standalone);
     return *plain;
 }
 
 QCursor SnowCanvasCursorController::drawingCrosshair() {
     // The camera already maps canvas units to logical pixels, just as for scene strokes.
     const double viewWidth = m_stroke.width * m_zoom;
-    if (!m_cursorStrokePreviewEnabled || !m_crosshairCursorFactory || !m_stroke.color ||
-        !m_stroke.color->alpha() || !std::isfinite(viewWidth) || viewWidth <= 0.0)
-        return plainCursor(QCursor(Qt::CrossCursor));
+    if (!m_stroke.color || !std::isfinite(viewWidth) || viewWidth <= 0.0)
+        return plainCrosshair();
+
+    switch (m_drawingCursorMode) {
+    case SnowCanvasDrawingCursorMode::Plain:
+        return plainCrosshair();
+    case SnowCanvasDrawingCursorMode::StrokePreview:
+        return strokePreviewCursor(viewWidth, *m_stroke.color);
+    case SnowCanvasDrawingCursorMode::BrushTipPreview:
+        return brushCursor(viewWidth);
+    }
+    return plainCrosshair();
+}
+
+QCursor SnowCanvasCursorController::strokePreviewCursor(double viewWidth, const QColor& color) {
+    if (!m_crosshairCursorFactory || !color.alpha())
+        return plainCrosshair();
 
     auto& crosshairs = m_cache.crosshairs;
     if (!crosshairs.previewBase)
-        crosshairs.previewBase = m_crosshairCursorFactory(m_cache.devicePixelRatio,
-                                                          SnowCanvasCrosshairKind::StrokePreview);
+        crosshairs.previewBase = m_crosshairCursorFactory(
+            m_cache.devicePixelRatio, SnowCanvasCrosshairArtwork::CompositableBitmap);
 
     const auto height = snow_canvas_cursor::crosshairStrokeHeight(viewWidth);
     auto& preview = crosshairs.preview;
     if (!preview || preview->stroke != m_stroke || preview->height != height) {
         const auto cursor = snow_canvas_cursor::crosshairWithStroke(
-            *crosshairs.previewBase, height, m_stroke.width, *m_stroke.color, m_widget.font());
+            *crosshairs.previewBase, height, m_stroke.width, color, m_widget.font());
         preview = CrosshairPreview{m_stroke, height, cursor};
     }
     return preview->cursor;
+}
+
+QCursor SnowCanvasCursorController::brushCursor(double viewWidth) {
+    const Stroke brush{snow_canvas_cursor::brushDiameter(viewWidth), m_stroke.color};
+    if (!m_cache.brush || m_cache.brush->stroke != brush)
+        m_cache.brush =
+            BrushCursor{brush, snow_canvas_cursor::strokeCursor(brush.width, brush.color, true,
+                                                                m_cache.devicePixelRatio)};
+    return m_cache.brush->cursor;
 }
 
 QCursor SnowCanvasCursorController::engineCursor(SnowCursorStyle style) {
@@ -137,14 +165,8 @@ QCursor SnowCanvasCursorController::engineCursor(SnowCursorStyle style) {
     switch (style) {
     case SNOW_CURSOR_STYLE_DRAWING_CROSSHAIR:
         return drawingCrosshair();
-    case SNOW_CURSOR_STYLE_STROKE: {
-        const Stroke brush{snow_canvas_cursor::brushDiameter(m_stroke.width * m_zoom),
-                           m_stroke.color};
-        if (!m_cache.brush || m_cache.brush->stroke != brush)
-            m_cache.brush = BrushCursor{
-                brush, snow_canvas_cursor::strokeCursor(brush.width, brush.color, true, dpr)};
-        return m_cache.brush->cursor;
-    }
+    case SNOW_CURSOR_STYLE_STROKE:
+        return brushCursor(m_stroke.width * m_zoom);
     case SNOW_CURSOR_STYLE_CORNER_RADIUS:
     case SNOW_CURSOR_STYLE_ERASER: {
         auto& cursor = style == SNOW_CURSOR_STYLE_ERASER ? m_cache.eraser : m_cache.cornerRadius;
@@ -154,7 +176,7 @@ QCursor SnowCanvasCursorController::engineCursor(SnowCursorStyle style) {
     }
     case SNOW_CURSOR_STYLE_SERIAL_NUMBER:
         if (!m_serialNumberPreview)
-            return plainCursor(QCursor(Qt::CrossCursor));
+            return plainCrosshair();
         if (!m_cache.serialNumber) {
             const auto& preview = *m_serialNumberPreview;
             m_cache.serialNumber = snow_canvas_cursor::serialNumberCursor(

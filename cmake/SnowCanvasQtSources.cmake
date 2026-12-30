@@ -136,6 +136,7 @@ set(SNOW_CANVAS_QT_SOURCES
     src/widget/snow_canvas_widget_text_interaction.cpp
     src/widget/snow_canvas_widget_text_interaction.h
     include/snow_draw_qt/snow_canvas_export_types.h
+    include/snow_draw_qt/snow_canvas_cursor.h
     include/snow_draw_qt/snow_canvas_custom_renderer.h
     include/snow_draw_qt/snow_canvas_region_filter.h
     include/snow_draw_qt/snow_canvas_runtime.h

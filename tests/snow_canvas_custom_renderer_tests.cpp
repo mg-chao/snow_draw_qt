@@ -41,6 +41,7 @@
 #include <cstdlib>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <thread>
 
@@ -89,7 +90,7 @@ void customCrosshairFactoryPreservesLayersAndLifecycle() {
             "canvases without a custom factory must retain the platform crosshair");
 
     int factoryCalls = 0;
-    canvas.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairKind) {
+    canvas.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairArtwork) {
         ++factoryCalls;
         requireNear(dpr, canvas.devicePixelRatioF(), "factory must receive the canvas scale");
         return factoryTestCursor(dpr, Qt::white);
@@ -122,7 +123,7 @@ void customCrosshairFactoryPreservesLayersAndLifecycle() {
             "explicit tool crosshairs must not inherit the engine stroke");
 
     int replacementCalls = 0;
-    canvas.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairKind) {
+    canvas.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairArtwork) {
         ++replacementCalls;
         return factoryTestCursor(dpr, Qt::black);
     });
@@ -134,6 +135,73 @@ void customCrosshairFactoryPreservesLayersAndLifecycle() {
             "clearing the factory must restore the semantic platform crosshair");
 }
 
+void drawingModesRespectPlatformArtworkAndShareBrushCache() {
+    using Mode = SnowCanvasDrawingCursorMode;
+    QWidget parent;
+    CursorChangeWidget widget(&parent);
+    SnowCanvasCursorController controller(widget);
+    SnowToolState tool{
+        SNOW_ACTIVE_TOOL_SHAPE, SNOW_CURSOR_STYLE_DRAWING_CROSSHAIR, 10, {0, 0, 0, 0}, 1};
+    const auto sync = [&] { controller.syncToolCursor(tool, 2.0, std::nullopt); };
+    sync();
+    controller.setDrawingCursorMode(Mode::BrushTipPreview);
+    const auto tip = widget.cursor();
+    require(tip.shape() == Qt::BitmapCursor && tip.hotSpot() == QPoint(22, 22),
+            "a brush tip needs no platform artwork");
+
+    int requests = 0;
+    const int changes = widget.cursorChanges;
+    controller.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairArtwork request) {
+        ++requests;
+        require(request == SnowCanvasCrosshairArtwork::Standalone,
+                "transparent strokes and precision crosshairs only need standalone artwork");
+        return factoryTestCursor(dpr, Qt::white);
+    });
+    tool.cursor = SNOW_CURSOR_STYLE_STROKE;
+    sync();
+    controller.setDrawingCursorMode(Mode::Plain);
+    controller.setDrawingCursorMode(Mode::BrushTipPreview);
+    tool.cursor = SNOW_CURSOR_STYLE_DRAWING_CROSSHAIR;
+    sync();
+    require(widget.cursor() == tip && widget.cursorChanges == changes && requests == 0,
+            "switching between matching brush and drawing tips reuses the native cursor");
+
+    for (const qreal dpr : {1.0, 1.25, 1.5, 2.0}) {
+        controller.refreshDevicePixelRatio(dpr);
+        const auto expected =
+            snow_canvas_cursor::strokeCursor(20, QColor(Qt::transparent), true, dpr);
+        const auto scaled = widget.cursor();
+        require(scaled.hotSpot() == expected.hotSpot() &&
+                    scaled.pixmap().devicePixelRatio() == dpr &&
+                    scaled.pixmap().toImage() == expected.pixmap().toImage(),
+                "the hollow tip and targeting arms must match Brush at each display scale");
+    }
+    tool.cursor = SNOW_CURSOR_STYLE_CROSSHAIR;
+    sync();
+    const auto plain = widget.cursor();
+    require(plain.hotSpot() == QPoint(4, 4), "precision crosshairs must stay plain");
+    tool.cursor = SNOW_CURSOR_STYLE_DRAWING_CROSSHAIR;
+    tool.has_stroke_color = 0;
+    sync();
+    require(widget.cursor() == plain, "a missing stroke color cannot supply a brush tip");
+    tool.has_stroke_color = 1;
+    for (const double width : {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN()}) {
+        tool.stroke_width = width;
+        sync();
+        require(widget.cursor() == plain && requests == 1,
+                "invalid stroke widths must reuse the plain cursor");
+    }
+
+    tool.stroke_width = 1024;
+    sync();
+    const auto capped = widget.cursor();
+    const auto changesAtLimit = widget.cursorChanges;
+    controller.syncToolCursor(tool, 4.0, std::nullopt);
+    require(capped != plain && widget.cursor() == capped && widget.cursorChanges == changesAtLimit,
+            "zooming beyond the brush diameter limit must reuse the capped tip");
+}
+
 void customCrosshairFactoryRefreshesHostDisplayScaleWithoutCursorChurn() {
     QWidget parent;
     parent.setCursor(Qt::IBeamCursor);
@@ -143,7 +211,7 @@ void customCrosshairFactoryRefreshesHostDisplayScaleWithoutCursorChurn() {
     SnowCanvasCursorController controller(widget);
     int factoryCalls = 0;
     qreal lastScale = 0.0;
-    controller.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairKind) {
+    controller.setCrosshairCursorFactory([&](qreal dpr, SnowCanvasCrosshairArtwork) {
         ++factoryCalls;
         lastScale = dpr;
         return factoryTestCursor(dpr, Qt::white);
@@ -1973,6 +2041,7 @@ int main(int argc, char** argv) {
     }
     if (application.arguments().contains(QStringLiteral("--crosshair-factory-only"))) {
         customCrosshairFactoryPreservesLayersAndLifecycle();
+        drawingModesRespectPlatformArtworkAndShareBrushCache();
         customCrosshairFactoryRefreshesHostDisplayScaleWithoutCursorChurn();
         return 0;
     }
@@ -2028,6 +2097,7 @@ int main(int argc, char** argv) {
     transparentBrushKeepsVisibleTargetingArms();
     strokeCursorsUseNativeBitmapsAndRefreshWithStyle();
     customCrosshairFactoryPreservesLayersAndLifecycle();
+    drawingModesRespectPlatformArtworkAndShareBrushCache();
     customCrosshairFactoryRefreshesHostDisplayScaleWithoutCursorChurn();
     filterCreationStylesPreserveWidgetInteraction();
     filterCreationStylesPreservePeerTextDraft();

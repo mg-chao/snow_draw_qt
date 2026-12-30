@@ -63,11 +63,14 @@ class SnowCanvasWidget : public QWidget {
     void setCursorForLayer(SnowCanvasCursorLayer layer, const QCursor& cursor);
     void clearCursorForLayer(SnowCanvasCursorLayer layer);
 
-    // Customize semantic crosshair cursors without changing the cursor layers.
-    // An empty factory preserves the platform crosshair; the result is cached per display scale.
+    // Cache platform artwork per display scale. Without a factory the plain
+    // crosshair is native and the stroke sample is unavailable.
     void setCrosshairCursorFactory(SnowCanvasCrosshairCursorFactory factory);
-    bool cursorStrokePreviewEnabled() const;
-    void setCursorStrokePreviewEnabled(bool enabled);
+
+    // Only drawing crosshairs follow this preference. Brush tips render without
+    // platform artwork. Host overrides, precision handles and brush tools keep their cursors.
+    [[nodiscard]] SnowCanvasDrawingCursorMode drawingCursorMode() const;
+    void setDrawingCursorMode(SnowCanvasDrawingCursorMode mode);
 
     // Apply a property patch without recording a user preference (restoration/replication).
     bool applyStyleEdit(const SnowCanvasStyleEdit& edit);

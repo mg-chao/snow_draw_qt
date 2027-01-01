@@ -11,7 +11,9 @@
 #include "snow_canvas_display_cache.h"
 #include "snow_draw_engine.h"
 
+#include <cmath>
 #include <cstdint>
+#include <numeric>
 
 namespace snow_canvas_render_geometry {
 
@@ -47,9 +49,6 @@ QRectF rotatedRectBounds(const QPointF& center, double width, double height, dou
                          double strokeWidth);
 
 QPointF rotatePoint(const QPointF& point, const QPointF& center, double radians);
-bool arrowEndpointGeometry(const QVector<QPointF>& points, SnowArrowType arrowType, bool atStart,
-                           QPointF* outEndpoint, QPointF* outPreviousPoint, QPointF* outDirection,
-                           double* outSegmentLength);
 
 std::uint32_t clampedArrowPointCount(std::uint32_t count);
 QVector<QPointF> arrowPointsToView(double cameraCenterX, double cameraCenterY, double cameraZoom,
@@ -57,14 +56,56 @@ QVector<QPointF> arrowPointsToView(double cameraCenterX, double cameraCenterY, d
                                    const SnowArrowPoint* points, std::uint32_t pointCount);
 QVector<QPointF> arrowPointsToView(const ViewProjection& projection, const SnowArrowPoint* points,
                                    std::uint32_t pointCount);
-double arrowheadSize(SnowArrowhead head);
-double arrowheadAngleDegrees(SnowArrowhead head);
-QPainterPath arrowPathForPoints(const QVector<QPointF>& points, SnowArrowType arrowType,
-                                double zoom);
+struct ShaftEnds {
+    double startTrim = 0;
+    bool flatStart = false;
+    bool flatEnd = false;
+    bool filled = false;
+    bool hasOtherHeads = false;
+
+    // Offsets are measured in pen widths. Pinning a curved shaft to a neck
+    // can make it longer, so wrap a negative correction into the same cycle
+    // for both Qt's pen and the manual flat-cap dash splitter.
+    template <typename Stroke>
+    void applyDashOffset(Stroke& stroke, double width, double chunkStart = 0) const {
+        double offset = (startTrim + chunkStart) / width;
+        if (offset < 0) {
+            const auto pattern = stroke.dashPattern();
+            const double period = std::accumulate(pattern.begin(), pattern.end(), 0.0);
+            if (period > 0) {
+                offset = std::fmod(offset, period);
+                if (offset < 0)
+                    offset += period;
+            }
+        }
+        stroke.setDashOffset(offset);
+    }
+};
+
+ShaftEnds shaftEnds(const SnowArrowheadPrimitive* heads, std::uint32_t count);
+inline bool isFillOnlyPolygon(const SnowArrowheadPrimitive& head) {
+    return head.kind == SNOW_ARROWHEAD_PRIMITIVE_POLYGON &&
+           head.fill_mode == SNOW_ARROWHEAD_FILL_STROKE;
+}
+
+QPainterPath arrowheadContour(const ViewProjection& projection, const SnowArrowheadPrimitive& head);
+QPainterPath polylinePath(const QVector<QPointF>& points);
 QPainterPath arrowPathFromCommands(const ViewProjection& projection,
                                    const SnowArrowPathCommand* commands,
                                    std::uint32_t commandCount);
 
+// Routed paths are engine commands. Raw point streams (e.g. pen contours)
+// describe straight segments only, and never require endpoint reconstruction.
+template <typename Item>
+QPainterPath arrowPath(const ViewProjection& projection, const Item& item) {
+    if (item.arrow_path_command_count)
+        return arrowPathFromCommands(projection, item.arrow_path_commands,
+                                     item.arrow_path_command_count);
+    return polylinePath(arrowPointsToView(projection, item.arrow_points, item.arrow_point_count));
+}
+
+// Shaft and heads before any outline, independent of the stroke cache.
+QRectF arrowInkBounds(const ViewProjection& projection, const SnowCanvasSceneItem& item);
 QRectF sceneItemBounds(const SceneDisplayInfo& displayInfo, const SnowSceneDisplayItem& item);
 QRectF sceneItemBounds(const SceneDisplayInfo& displayInfo, const SnowCanvasSceneItem& item);
 QRectF overlayItemBounds(const OverlayDisplayInfo& displayInfo, const SnowOverlayDisplayItem& item);

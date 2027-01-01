@@ -1,3 +1,4 @@
+#include "snow_canvas_arrow_fixture.h"
 #include "snow_canvas_creation_style_test_support.h"
 #include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_draw_qt/snow_canvas_widget.h"
@@ -627,7 +628,7 @@ void arrowOutlineEditsRenderAndRoundTrip() {
     }
 }
 
-void arrowRatioFallbackRendering() {
+void arrowRatioRendering() {
     for (const SnowArrowhead head : {SNOW_ARROWHEAD_TRIANGLE, SNOW_ARROWHEAD_CIRCLE}) {
         for (const double width : {1.0, 2.0, 8.0}) {
             const auto render = [&](double ratio) {
@@ -649,7 +650,7 @@ void arrowRatioFallbackRendering() {
                 raw.arrow_start_head = head;
                 raw.arrow_end_head = head;
                 raw.arrow_ratio = ratio;
-                SnowCanvasSceneItem item(raw);
+                auto item = snow_canvas_test::resolvedArrow(raw);
                 QPainter painter(&image);
                 snow_canvas_renderer::SceneRenderRequest request;
                 request.painter = &painter;
@@ -675,9 +676,8 @@ void arrowRatioFallbackRendering() {
             require(visiblePixels(original) > visiblePixels(half) &&
                         visiblePixels(half) > visiblePixels(quarter) &&
                         visiblePixels(quarter) >= visiblePixels(tiny) && visiblePixels(tiny) > 0,
-                    "fallback endpoint rendering supports decreasing positive ratios");
-            require(tiny.pixelColor(300, 180).alpha() > 0,
-                    "tiny fallback arrowheads preserve the shaft");
+                    "engine endpoint rendering supports decreasing positive ratios");
+            require(tiny.pixelColor(300, 180).alpha() > 0, "tiny arrowheads preserve the shaft");
         }
     }
 }
@@ -1459,7 +1459,7 @@ void gapPreservesBackground() {
                     raw.arrow_text_bounds[1] = -10.0;
                     raw.arrow_text_bounds[2] = 25.0;
                     raw.arrow_text_bounds[3] = 10.0;
-                    SnowCanvasSceneItem item(raw);
+                    auto item = snow_canvas_test::resolvedArrow(raw);
                     QPainter painter(&image);
                     snow_canvas_renderer::SceneRenderRequest request;
                     request.painter = &painter;
@@ -1706,7 +1706,7 @@ int main(int argc, char** argv) {
     arrowAndLineControlsShowHandCursorsAndHoverHalos();
     arrowRatioEditsRenderAndRoundTrip();
     arrowOutlineEditsRenderAndRoundTrip();
-    arrowRatioFallbackRendering();
+    arrowRatioRendering();
     taperedShaftsRenderAndRoundTrip();
     if (app.arguments().contains(QStringLiteral("--shafts-only")))
         return 0;

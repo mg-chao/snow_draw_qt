@@ -14,107 +14,6 @@
 namespace snow_canvas_render_geometry {
 namespace {
 
-struct CurveSegment {
-    QPointF start;
-    QPointF control1;
-    QPointF control2;
-    QPointF end;
-};
-
-QVector<CurveSegment> curveSegmentsForPoints(const QVector<QPointF>& points) {
-    QVector<CurveSegment> segments;
-    if (points.size() < 2) {
-        return segments;
-    }
-
-    segments.reserve(points.size() - 1);
-    for (int index = 0; index < points.size() - 1; ++index) {
-        const QPointF previous = index == 0 ? points[index] : points[index - 1];
-        const QPointF start = points[index];
-        const QPointF end = points[index + 1];
-        const QPointF next = index + 2 < points.size() ? points[index + 2] : end;
-        segments.push_back(CurveSegment{
-            start,
-            QPointF(start.x() + (end.x() - previous.x()) / 6.0,
-                    start.y() + (end.y() - previous.y()) / 6.0),
-            QPointF(end.x() - (next.x() - start.x()) / 6.0, end.y() - (next.y() - start.y()) / 6.0),
-            end,
-        });
-    }
-    return segments;
-}
-
-QPointF pointAtBezier(const CurveSegment& segment, double t) {
-    const double oneMinusT = 1.0 - t;
-    return QPointF(oneMinusT * oneMinusT * oneMinusT * segment.start.x() +
-                       3.0 * oneMinusT * oneMinusT * t * segment.control1.x() +
-                       3.0 * oneMinusT * t * t * segment.control2.x() + t * t * t * segment.end.x(),
-                   oneMinusT * oneMinusT * oneMinusT * segment.start.y() +
-                       3.0 * oneMinusT * oneMinusT * t * segment.control1.y() +
-                       3.0 * oneMinusT * t * t * segment.control2.y() +
-                       t * t * t * segment.end.y());
-}
-
-QPainterPath elbowArrowPath(const QVector<QPointF>& points, double radius) {
-    QPainterPath path;
-    if (points.isEmpty()) {
-        return path;
-    }
-
-    path.moveTo(points.first());
-    if (points.size() == 1) {
-        return path;
-    }
-
-    for (int index = 1; index < points.size() - 1; ++index) {
-        const QPointF prev = points[index - 1];
-        const QPointF point = points[index];
-        const QPointF next = points[index + 1];
-        const bool prevHorizontal = std::abs(point.x() - prev.x()) > std::abs(point.y() - prev.y());
-        const bool nextHorizontal = std::abs(next.x() - point.x()) > std::abs(next.y() - point.y());
-        const double corner = qMin(
-            radius, qMin(QLineF(point, prev).length() / 2.0, QLineF(point, next).length() / 2.0));
-
-        QPointF entry = point;
-        QPointF exit = point;
-        if (prevHorizontal) {
-            entry.setX(prev.x() < point.x() ? point.x() - corner : point.x() + corner);
-        } else {
-            entry.setY(prev.y() < point.y() ? point.y() - corner : point.y() + corner);
-        }
-        if (nextHorizontal) {
-            exit.setX(next.x() < point.x() ? point.x() - corner : point.x() + corner);
-        } else {
-            exit.setY(next.y() < point.y() ? point.y() - corner : point.y() + corner);
-        }
-
-        path.lineTo(entry);
-        path.quadTo(point, exit);
-    }
-
-    path.lineTo(points.last());
-    return path;
-}
-
-QPainterPath curveArrowPath(const QVector<QPointF>& points) {
-    QPainterPath path;
-    if (points.isEmpty()) {
-        return path;
-    }
-
-    path.moveTo(points.first());
-    const QVector<CurveSegment> segments = curveSegmentsForPoints(points);
-    if (segments.isEmpty()) {
-        return path;
-    }
-
-    for (const CurveSegment& segment : segments) {
-        path.cubicTo(segment.control1, segment.control2, segment.end);
-    }
-
-    return path;
-}
-
 double scaleConstraint(double limit, double sum) {
     if (sum <= 0.0) {
         return 1.0;
@@ -309,66 +208,6 @@ QPointF rotatePoint(const QPointF& point, const QPointF& center, double radians)
                    center.y() + dx * sinTheta + dy * cosTheta);
 }
 
-bool arrowEndpointGeometry(const QVector<QPointF>& points, SnowArrowType arrowType, bool atStart,
-                           QPointF* outEndpoint, QPointF* outPreviousPoint, QPointF* outDirection,
-                           double* outSegmentLength) {
-    if (points.size() < 2) {
-        return false;
-    }
-
-    if (arrowType == SNOW_ARROW_TYPE_CURVE) {
-        const QVector<CurveSegment> segments = curveSegmentsForPoints(points);
-        if (segments.isEmpty()) {
-            return false;
-        }
-
-        const CurveSegment segment = atStart ? segments.first() : segments.last();
-        const QPointF endpoint = atStart ? segment.start : segment.end;
-        const QPointF previous = pointAtBezier(segment, atStart ? 0.15 : 0.85);
-        const QPointF delta(endpoint.x() - previous.x(), endpoint.y() - previous.y());
-        const double length = std::hypot(delta.x(), delta.y());
-        if (length <= 1e-6) {
-            return false;
-        }
-
-        if (outEndpoint != nullptr) {
-            *outEndpoint = endpoint;
-        }
-        if (outPreviousPoint != nullptr) {
-            *outPreviousPoint = previous;
-        }
-        if (outDirection != nullptr) {
-            *outDirection = QPointF(delta.x() / length, delta.y() / length);
-        }
-        if (outSegmentLength != nullptr) {
-            *outSegmentLength = length;
-        }
-        return true;
-    }
-
-    const QPointF endpoint = atStart ? points.first() : points.last();
-    const QPointF previous = atStart ? points[1] : points[points.size() - 2];
-    const QPointF delta(endpoint.x() - previous.x(), endpoint.y() - previous.y());
-    const double length = std::hypot(delta.x(), delta.y());
-    if (length <= 1e-6) {
-        return false;
-    }
-
-    if (outEndpoint != nullptr) {
-        *outEndpoint = endpoint;
-    }
-    if (outPreviousPoint != nullptr) {
-        *outPreviousPoint = previous;
-    }
-    if (outDirection != nullptr) {
-        *outDirection = QPointF(delta.x() / length, delta.y() / length);
-    }
-    if (outSegmentLength != nullptr) {
-        *outSegmentLength = length;
-    }
-    return true;
-}
-
 std::uint32_t clampedArrowPointCount(std::uint32_t count) {
     return qMin<std::uint32_t>(count, SNOW_ARROW_POINT_CAPACITY);
 }
@@ -410,102 +249,112 @@ QVector<QPointF> arrowPointsToView(const ViewProjection& projection, const SnowA
 
 QRectF arrowheadPrimitiveBounds(const ViewProjection& projection,
                                 const SnowArrowheadPrimitive& primitive, double strokeWidth) {
-    const double halfStroke = qMax(0.0, strokeWidth) / 2.0;
+    double pad = qMax(0.0, strokeWidth) / 2.0;
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    double left = infinity, right = -infinity, top = infinity, bottom = -infinity;
+    const auto include = [&](SnowArrowPoint point) {
+        left = std::min(left, point.x);
+        right = std::max(right, point.x);
+        top = std::min(top, point.y);
+        bottom = std::max(bottom, point.y);
+    };
     switch (primitive.kind) {
+    case SNOW_ARROWHEAD_PRIMITIVE_CONTOUR: {
+        // Bound the quadratic control hull without constructing a painter path.
+        const auto count =
+            std::min<std::size_t>(primitive.corner_count, std::size(primitive.corners));
+        if (!count)
+            return {};
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto& c = primitive.corners[i];
+            include(c.start);
+            include(c.control);
+            include(c.end);
+        }
+        if (!primitive.outline_only)
+            pad = 0;
+        break;
+    }
     case SNOW_ARROWHEAD_PRIMITIVE_LINE:
     case SNOW_ARROWHEAD_PRIMITIVE_POLYGON: {
-        const std::uint32_t pointCount = clampedArrowheadPrimitivePointCount(primitive.point_count);
-        if (pointCount == 0) {
+        const auto count = clampedArrowheadPrimitivePointCount(primitive.point_count);
+        if (!count)
             return {};
-        }
-        QPointF first = canvasToView(projection, primitive.points[0].x, primitive.points[0].y);
-        QRectF bounds(first, first);
-        bool hasBounds = true;
-        for (std::uint32_t index = 1; index < pointCount; ++index) {
-            const QPointF point =
-                canvasToView(projection, primitive.points[index].x, primitive.points[index].y);
-            const QRectF segmentBounds = QRectF(first, point).normalized();
-            bounds = hasBounds ? bounds.united(segmentBounds) : segmentBounds;
-            hasBounds = true;
-            first = point;
-        }
-        return bounds.normalized().adjusted(-halfStroke, -halfStroke, halfStroke, halfStroke);
+        for (std::uint32_t i = 0; i < count; ++i)
+            include(primitive.points[i]);
+        if (isFillOnlyPolygon(primitive))
+            pad = 0;
+        break;
     }
-    case SNOW_ARROWHEAD_PRIMITIVE_CIRCLE: {
-        const double diameter = primitive.diameter * projection.cameraZoom;
-        if (diameter <= 0.0) {
+    case SNOW_ARROWHEAD_PRIMITIVE_CIRCLE:
+        if (primitive.diameter <= 0)
             return {};
-        }
-        const QPointF center = canvasToView(projection, primitive.center.x, primitive.center.y);
-        return QRectF(center.x() - diameter / 2.0, center.y() - diameter / 2.0, diameter, diameter)
-            .adjusted(-halfStroke, -halfStroke, halfStroke, halfStroke);
-    }
+        include(primitive.center);
+        pad += primitive.diameter * projection.cameraZoom * 0.5;
+        break;
     case SNOW_ARROWHEAD_PRIMITIVE_NONE:
     default:
         return {};
     }
+    return QRectF(canvasToView(projection, left, top), canvasToView(projection, right, bottom))
+        .adjusted(-pad, -pad, pad, pad);
 }
 
 QRectF arrowheadPrimitivesBounds(const ViewProjection& projection,
                                  const SnowArrowheadPrimitive* primitives,
                                  std::uint32_t primitiveCount, double strokeWidth) {
     QRectF bounds;
-    bool hasBounds = false;
     if (primitives == nullptr) {
         return bounds;
     }
     for (std::uint32_t index = 0; index < clampedArrowheadPrimitiveCount(primitiveCount); ++index) {
         const QRectF primitiveBounds =
             arrowheadPrimitiveBounds(projection, primitives[index], strokeWidth);
-        bounds = hasBounds ? bounds.united(primitiveBounds) : primitiveBounds;
-        hasBounds = true;
+        bounds = bounds.united(primitiveBounds);
     }
     return bounds;
 }
 
-double arrowheadSize(SnowArrowhead head) {
-    switch (head) {
-    case SNOW_ARROWHEAD_ARROW:
-        return 25.0;
-    case SNOW_ARROWHEAD_DIAMOND:
-    case SNOW_ARROWHEAD_DIAMOND_OUTLINE:
-        return 12.0;
-    case SNOW_ARROWHEAD_CROWFOOT_ONE:
-    case SNOW_ARROWHEAD_CROWFOOT_MANY:
-    case SNOW_ARROWHEAD_CROWFOOT_ONE_OR_MANY:
-        return 20.0;
-    case SNOW_ARROWHEAD_NONE:
-        return 0.0;
-    default:
-        return 15.0;
+ShaftEnds shaftEnds(const SnowArrowheadPrimitive* heads, std::uint32_t count) {
+    ShaftEnds ends;
+    for (std::uint32_t i = 0; heads && i < clampedArrowheadPrimitiveCount(count); ++i) {
+        const auto& head = heads[i];
+        if (head.kind != SNOW_ARROWHEAD_PRIMITIVE_CONTOUR || head.outline_only) {
+            ends.hasOtherHeads = true;
+            continue;
+        }
+        ends.filled = true;
+        if (head.at_start) {
+            ends.startTrim += head.shaft_trim;
+            ends.flatStart = ends.flatStart || head.flat_cap != 0;
+        } else if (head.flat_cap) {
+            ends.flatEnd = true;
+        }
     }
+    return ends;
 }
 
-double arrowheadAngleDegrees(SnowArrowhead head) {
-    switch (head) {
-    case SNOW_ARROWHEAD_BAR:
-        return 90.0;
-    case SNOW_ARROWHEAD_ARROW:
-        return 20.0;
-    default:
-        return 25.0;
-    }
-}
-
-QPainterPath arrowPathForPoints(const QVector<QPointF>& points, SnowArrowType arrowType,
-                                double zoom) {
-    constexpr double kElbowArrowCornerRadius = 16.0;
+QPainterPath arrowheadContour(const ViewProjection& projection,
+                              const SnowArrowheadPrimitive& head) {
+    const auto project = [&](SnowArrowPoint p) { return canvasToView(projection, p.x, p.y); };
     QPainterPath path;
-    if (points.isEmpty()) {
-        return path;
+    const auto count = std::min<std::size_t>(head.corner_count, std::size(head.corners));
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& corner = head.corners[i];
+        if (i == 0)
+            path.moveTo(project(corner.start));
+        else
+            path.lineTo(project(corner.start));
+        path.quadTo(project(corner.control), project(corner.end));
     }
-    if (arrowType == SNOW_ARROW_TYPE_ELBOW) {
-        return elbowArrowPath(points, kElbowArrowCornerRadius * zoom);
-    }
-    if (arrowType == SNOW_ARROW_TYPE_CURVE) {
-        return curveArrowPath(points);
-    }
+    path.closeSubpath();
+    return path;
+}
 
+QPainterPath polylinePath(const QVector<QPointF>& points) {
+    QPainterPath path;
+    if (points.isEmpty())
+        return path;
     path.moveTo(points.first());
     for (int index = 1; index < points.size(); ++index) {
         path.lineTo(points[index]);
@@ -552,6 +401,27 @@ QPainterPath arrowPathFromCommands(const ViewProjection& projection,
         }
     }
     return path;
+}
+
+template <typename Item>
+QRectF arrowInkBounds(const ViewProjection& projection, const Item& item,
+                      const QRectF& centerline) {
+    const double width = item.stroke_width * projection.cameraZoom;
+    const double radius = qMax(0.0, width) * 0.5;
+    const auto heads = arrowheadPrimitivesBounds(projection, item.arrowhead_primitives,
+                                                 item.arrowhead_primitive_count, width);
+    if (centerline.isNull())
+        return heads;
+    return centerline.adjusted(-radius, -radius, radius, radius).united(heads);
+}
+
+QRectF arrowInkBounds(const ViewProjection& projection, const SnowCanvasSceneItem& item) {
+    if (item.pathChunks().empty())
+        return arrowInkBounds(projection, item, arrowPath(projection, item).boundingRect());
+    const QRectF bounds = item.pathCanvasBounds();
+    const QRectF shaft(canvasToView(projection, bounds.left(), bounds.top()),
+                       canvasToView(projection, bounds.right(), bounds.bottom()));
+    return arrowInkBounds(projection, item, shaft);
 }
 
 QRectF sceneItemBounds(const SceneDisplayInfo& displayInfo, const SnowSceneDisplayItem& item) {
@@ -648,31 +518,8 @@ QRectF sceneItemBounds(const SceneDisplayInfo& displayInfo, const SnowSceneDispl
         return path.boundingRect().adjusted(-padding, -padding, padding, padding);
     }
     case SNOW_SCENE_DISPLAY_ITEM_ARROW: {
-        const QVector<QPointF> points =
-            arrowPointsToView(projection, item.arrow_points, item.arrow_point_count);
-        QPainterPath path = arrowPathFromCommands(projection, item.arrow_path_commands,
-                                                  item.arrow_path_command_count);
-        if (path.isEmpty()) {
-            path = arrowPathForPoints(points, item.arrow_type, projection.cameraZoom);
-        }
-        const double strokeWidth = item.stroke_width * projection.cameraZoom;
-        QRectF bounds;
-        bool hasBounds = false;
-        if (!path.isEmpty()) {
-            const double halfStroke = qMax(0.0, strokeWidth) / 2.0;
-            bounds = path.boundingRect().adjusted(-halfStroke, -halfStroke, halfStroke, halfStroke);
-            hasBounds = true;
-        }
-        const QRectF primitiveBounds = arrowheadPrimitivesBounds(
-            projection, item.arrowhead_primitives, item.arrowhead_primitive_count, strokeWidth);
-        if (item.arrowhead_primitive_count > 0) {
-            bounds = hasBounds ? bounds.united(primitiveBounds) : primitiveBounds;
-        } else if (!path.isEmpty()) {
-            const double maxHeadSize =
-                qMax(arrowheadSize(item.arrow_start_head), arrowheadSize(item.arrow_end_head)) *
-                snowCanvasNormalizeArrowRatio(item.arrow_ratio) * projection.cameraZoom;
-            bounds = bounds.adjusted(-maxHeadSize, -maxHeadSize, maxHeadSize, maxHeadSize);
-        }
+        const auto bounds =
+            arrowInkBounds(projection, item, arrowPath(projection, item).boundingRect());
         double extra = item.stroke_rendering_style != SNOW_STROKE_RENDERING_STYLE_ARCHITECT &&
                                item.is_free_draw == 0 &&
                                (item.stroke.a != 0 || (item.arrow_outline_color.a != 0 &&
@@ -694,10 +541,7 @@ QRectF sceneItemBounds(const SceneDisplayInfo& displayInfo, const SnowSceneDispl
 QRectF sceneItemBounds(const SceneDisplayInfo& displayInfo, const SnowCanvasSceneItem& item) {
     if ((item.kind == SNOW_SCENE_DISPLAY_ITEM_ARROW ||
          item.kind == SNOW_SCENE_DISPLAY_ITEM_SPEECH_BUBBLE) &&
-        item.is_free_draw == 0 &&
-        (item.stroke_rendering_style != SNOW_STROKE_RENDERING_STYLE_ARCHITECT ||
-         (item.kind == SNOW_SCENE_DISPLAY_ITEM_ARROW && item.arrow_outline_width > 0 &&
-          item.arrow_outline_color.a != 0))) {
+        item.is_free_draw == 0) {
         if (const auto* cache = snow_canvas_stroke_rendering::cachedGeometry(item)) {
             const QRectF canvasBounds = snow_canvas_stroke_rendering::localToCanvas(
                                             item.center_x, item.center_y, item.rotation)
@@ -777,31 +621,8 @@ QRectF overlayItemBounds(const OverlayDisplayInfo& displayInfo,
     case SNOW_OVERLAY_DISPLAY_ITEM_SNAP_GUIDE:
         return snapGuideBounds(projection, item);
     case SNOW_OVERLAY_DISPLAY_ITEM_FOCUS_CONNECTION: {
-        const QVector<QPointF> points =
-            arrowPointsToView(projection, item.arrow_points, item.arrow_point_count);
-        QPainterPath path = arrowPathFromCommands(projection, item.arrow_path_commands,
-                                                  item.arrow_path_command_count);
-        if (path.isEmpty()) {
-            path = arrowPathForPoints(points, item.arrow_type, projection.cameraZoom);
-        }
-        const double strokeWidth = item.stroke_width * projection.cameraZoom;
-        QRectF bounds;
-        bool hasBounds = false;
-        if (!path.isEmpty()) {
-            const double halfStroke = qMax(0.0, strokeWidth) / 2.0;
-            bounds = path.boundingRect().adjusted(-halfStroke, -halfStroke, halfStroke, halfStroke);
-            hasBounds = true;
-        }
-        const QRectF primitiveBounds = arrowheadPrimitivesBounds(
-            projection, item.arrowhead_primitives, item.arrowhead_primitive_count, strokeWidth);
-        if (item.arrowhead_primitive_count > 0) {
-            bounds = hasBounds ? bounds.united(primitiveBounds) : primitiveBounds;
-        } else if (!path.isEmpty()) {
-            const double maxHeadSize =
-                qMax(arrowheadSize(item.arrow_start_head), arrowheadSize(item.arrow_end_head)) *
-                snowCanvasNormalizeArrowRatio(item.arrow_ratio) * projection.cameraZoom;
-            bounds = bounds.adjusted(-maxHeadSize, -maxHeadSize, maxHeadSize, maxHeadSize);
-        }
+        const auto bounds =
+            arrowInkBounds(projection, item, arrowPath(projection, item).boundingRect());
         double extra = item.stroke_rendering_style == SNOW_STROKE_RENDERING_STYLE_ARCHITECT
                            ? 0.0
                            : snow_stroke_rendering_outset(item.stroke_rendering_style,
@@ -812,13 +633,7 @@ QRectF overlayItemBounds(const OverlayDisplayInfo& displayInfo,
         return bounds.adjusted(-extra, -extra, extra, extra);
     }
     case SNOW_OVERLAY_DISPLAY_ITEM_PEN_FILTER_CONTOUR: {
-        const QVector<QPointF> points =
-            arrowPointsToView(projection, item.arrow_points, item.arrow_point_count);
-        QPainterPath path = arrowPathFromCommands(projection, item.arrow_path_commands,
-                                                  item.arrow_path_command_count);
-        if (path.isEmpty()) {
-            path = arrowPathForPoints(points, SNOW_ARROW_TYPE_STRAIGHT, projection.cameraZoom);
-        }
+        const auto path = arrowPath(projection, item);
         const double halfStroke = qMax(0.0, item.stroke_width * projection.cameraZoom) / 2.0;
         return path.isEmpty() ? QRectF()
                               : path.boundingRect().adjusted(-halfStroke - 1.0, -halfStroke - 1.0,

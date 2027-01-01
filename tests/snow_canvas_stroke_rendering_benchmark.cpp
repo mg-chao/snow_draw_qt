@@ -1,3 +1,4 @@
+#include "snow_canvas_arrow_fixture.h"
 #include "snow_canvas_display_item.h"
 #include "snow_canvas_render_geometry.h"
 #include "snow_canvas_renderer.h"
@@ -83,7 +84,10 @@ std::vector<SnowCanvasSceneItem> makeItems(int count, SnowStrokeRenderingStyle s
             source.arrow_points = points.data();
             source.rotation = 0;
         }
-        items.emplace_back(source);
+        if (source.kind == SNOW_SCENE_DISPLAY_ITEM_ARROW)
+            items.push_back(snow_canvas_test::resolvedArrow(source));
+        else
+            items.emplace_back(source);
     }
     return items;
 }
@@ -116,8 +120,9 @@ void render(QImage& image, const std::vector<SnowCanvasSceneItem>& items, const 
 
 double percentile(std::vector<double> values, double fraction) {
     std::sort(values.begin(), values.end());
-    const auto index = std::min(values.size() - 1,
-                                static_cast<std::size_t>(std::ceil(values.size() * fraction) - 1));
+    const auto index = std::min(
+        values.size() - 1,
+        static_cast<std::size_t>(std::ceil(static_cast<double>(values.size()) * fraction) - 1));
     return values[index];
 }
 
@@ -150,7 +155,7 @@ void benchmark(int count, SnowStrokeRenderingStyle style, std::string_view phase
         QElapsedTimer timer;
         timer.start();
         render(image, items, region, candidates);
-        durations.push_back(timer.nsecsElapsed() / 1'000'000.0);
+        durations.push_back(static_cast<double>(timer.nsecsElapsed()) / 1'000'000.0);
         if (iteration == 0) {
             bool visible = false;
             for (int y = 0; y < image.height() && !visible; ++y)
@@ -186,7 +191,7 @@ void benchmarkConstruction(int count, SnowStrokeRenderingStyle style) {
         QElapsedTimer timer;
         timer.start();
         const auto items = makeItems(count, style);
-        durations.push_back(timer.nsecsElapsed() / 1'000'000.0);
+        durations.push_back(static_cast<double>(timer.nsecsElapsed()) / 1'000'000.0);
         if (items.size() != static_cast<std::size_t>(count))
             std::exit(1);
     }
@@ -195,10 +200,92 @@ void benchmarkConstruction(int count, SnowStrokeRenderingStyle style) {
               << " p95_ms=" << percentile(durations, 0.95) << '\n';
 }
 
+// Measure painting separately from engine and patch construction. The edited
+// case moves an endpoint and supplies a fresh retained path on every sample.
+void benchmarkArrow(double length, double strokeWidth, SnowStrokeStyle pattern, std::uint8_t alpha,
+                    bool edited) {
+    const auto makeArrow = [&](int frame) {
+        const double x = length * 0.5 + (frame % 9 - 4) * 0.25;
+        SnowArrowPoint points[] = {{-length * 0.5, 0}, {x, 0}};
+        SnowSceneDisplayItem source{};
+        source.kind = SNOW_SCENE_DISPLAY_ITEM_ARROW;
+        source.stroke = {249, 35, 45, alpha};
+        source.opacity = 1;
+        source.stroke_width = strokeWidth;
+        source.arrow_stroke_style = pattern;
+        source.arrow_type = SNOW_ARROW_TYPE_STRAIGHT;
+        source.arrow_end_head = SNOW_ARROWHEAD_TRIANGLE;
+        source.arrow_ratio = 1;
+        source.arrow_points = points;
+        source.arrow_point_count = 2;
+        source.width = x - points[0].x;
+        source.center_x = (x + points[0].x) * 0.5;
+        auto item = snow_canvas_test::resolvedArrow(source);
+        SnowPathChunk chunk{};
+        chunk.stable_id = 1;
+        chunk.command_count = 2;
+        chunk.start_x = chunk.min_x = item.arrow_path_commands[0].point.x;
+        chunk.max_x = item.arrow_path_commands[1].point.x;
+        SnowPathChunkRange range{};
+        range.insert_chunk_count = 1;
+        if (!item.applyPathGeometryPatch(0, 1, &range, 1, &chunk, 1, item.arrow_path_commands, 2,
+                                         false, true))
+            std::abort();
+        return item;
+    };
+    auto item = makeArrow(0);
+    QImage image(3840, 2160, QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setClipRegion(QRegion(image.rect()));
+    auto info = displayInfo();
+    info.surface_width = image.width();
+    info.surface_height = image.height();
+    snow_canvas_renderer::SceneRenderRequest request;
+    request.painter = &painter;
+    request.displayInfo = &info;
+    request.sceneItems = &item;
+    request.sceneItemCount = 1;
+    request.exposedRegion = QRegion(image.rect());
+    request.clearBackgroundEnabled = false;
+    snow_canvas_renderer::renderSceneItems(request);
+    if (!qAlpha(
+            image.pixel(image.width() / 2 + static_cast<int>(length / 2) - 5, image.height() / 2)))
+        std::abort();
+    snow_canvas_stroke_rendering::takeDiagnostics();
+    std::vector<double> durations;
+    for (int frame = 1; frame <= 100; ++frame) {
+        if (edited)
+            item = makeArrow(frame);
+        QElapsedTimer timer;
+        timer.start();
+        snow_canvas_renderer::renderSceneItems(request);
+        durations.push_back(static_cast<double>(timer.nsecsElapsed()) / 1000.0);
+    }
+    const auto diagnostics = snow_canvas_stroke_rendering::takeDiagnostics();
+    std::cout << "triangle length=" << length << " width=" << strokeWidth
+              << " pattern=" << static_cast<int>(pattern) << " alpha=" << static_cast<int>(alpha)
+              << " phase=" << (edited ? "edited" : "warm")
+              << " median_us=" << percentile(durations, 0.5)
+              << " p95_us=" << percentile(durations, 0.95)
+              << " strokes=" << diagnostics.strokeBuilds << " unions=" << diagnostics.coverageUnions
+              << '\n';
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     QCoreApplication application(argc, argv);
+    if (argc == 2 && std::string_view(argv[1]) == "--arrow-only") {
+        for (bool edited : {true, false}) {
+            benchmarkArrow(420, 8, SNOW_STROKE_STYLE_SOLID, 255, edited);
+            benchmarkArrow(1600, 2, SNOW_STROKE_STYLE_DOTTED, 255, edited);
+            benchmarkArrow(3200, 1, SNOW_STROKE_STYLE_DOTTED, 255, edited);
+            benchmarkArrow(3200, 1, SNOW_STROKE_STYLE_DOTTED, 128, edited);
+        }
+        return 0;
+    }
     for (int count : {1000, 10000}) {
         for (auto style :
              {SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_STROKE_RENDERING_STYLE_ARTIST,

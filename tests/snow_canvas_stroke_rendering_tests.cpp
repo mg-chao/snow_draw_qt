@@ -1,3 +1,4 @@
+#include "snow_canvas_arrow_fixture.h"
 #include "snow_canvas_display_item.h"
 #include "snow_canvas_render_geometry.h"
 #include "snow_canvas_renderer.h"
@@ -100,12 +101,13 @@ SnowCanvasSceneItem arrow(SnowStrokeRenderingStyle style,
     source.arrow_end_head = head;
     source.arrow_points = points.data();
     source.arrow_point_count = route == SNOW_ARROW_TYPE_STRAIGHT ? 2 : 4;
-    return SnowCanvasSceneItem(source);
+    return snow_canvas_test::resolvedArrow(source);
 }
 
 void paint(QImage& image, const SnowCanvasSceneItem& item, const SceneDisplayInfo& info,
-           const QRegion& clip) {
+           const QRegion& clip, QPoint origin = {}) {
     QPainter painter(&image);
+    painter.translate(-origin);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setClipRegion(clip);
     snow_canvas_renderer::SceneRenderRequest request;
@@ -169,6 +171,7 @@ void arrowOutlinesCoverGeometryAndPreserveDisabledPixels() {
                       SNOW_ARROWHEAD_DIAMOND_OUTLINE}) {
                     auto item = arrow(style, route, head);
                     item.arrow_stroke_style = pattern;
+                    item = snow_canvas_test::resolvedArrow(item);
                     const QImage plain = render(item);
                     item.arrow_outline_color = {255, 0, 100, 128};
                     require(render(item) == plain,
@@ -690,6 +693,10 @@ void retainedOverlayMatchesSceneArrow() {
     raw.arrow_end_head = scene.arrow_end_head;
     raw.arrow_points = scene.arrow_points;
     raw.arrow_point_count = scene.arrow_point_count;
+    raw.arrow_path_commands = scene.arrow_path_commands;
+    raw.arrow_path_command_count = scene.arrow_path_command_count;
+    raw.arrowhead_primitives = scene.arrowhead_primitives;
+    raw.arrowhead_primitive_count = scene.arrowhead_primitive_count;
     SnowCanvasOverlayItem overlay(raw);
     require(snow_canvas_stroke_rendering::geometry(scene).ink ==
                 snow_canvas_stroke_rendering::geometry(overlay).ink,
@@ -720,7 +727,11 @@ void taperedContoursKeepOneSilhouetteAndFixedTips() {
             i == 0 ? SNOW_ARROW_PATH_COMMAND_MOVE_TO : SNOW_ARROW_PATH_COMMAND_LINE_TO;
         commands[i].point = contour[i];
     }
-    SnowSceneDisplayItem raw = arrow(SNOW_STROKE_RENDERING_STYLE_CARTOONIST);
+    SnowSceneDisplayItem raw{};
+    raw.kind = SNOW_SCENE_DISPLAY_ITEM_ARROW;
+    raw.stroke_rendering_style = SNOW_STROKE_RENDERING_STYLE_CARTOONIST;
+    raw.opacity = 1;
+    raw.stroke_width = 2;
     raw.arrow_shaft_type = SNOW_ARROW_SHAFT_TYPE_TAPERED;
     raw.arrow_end_head = SNOW_ARROWHEAD_TRIANGLE;
     raw.arrow_points = points.data();
@@ -740,6 +751,547 @@ void taperedContoursKeepOneSilhouetteAndFixedTips() {
         for (int x = 0; x < image.width(); ++x)
             require(qAlpha(image.pixel(x, y)) <= 129,
                     "a styled tapered contour must receive alpha exactly once");
+}
+
+void filledArrowheadsKeepSubtleRounding() {
+    for (auto style : {SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_STROKE_RENDERING_STYLE_ARTIST,
+                       SNOW_STROKE_RENDERING_STYLE_CARTOONIST}) {
+        for (auto head :
+             {SNOW_ARROWHEAD_TRIANGLE, SNOW_ARROWHEAD_INDENTED_TRIANGLE, SNOW_ARROWHEAD_DIAMOND,
+              SNOW_ARROWHEAD_INVERTED_TRIANGLE, SNOW_ARROWHEAD_SQUARE}) {
+            auto item = arrow(style, SNOW_ARROW_TYPE_STRAIGHT, head);
+            item.arrow_start_head = head;
+            item.stroke.a = 128;
+            for (double width : {8.0, 32.0, 72.0}) {
+                item.stroke_width = width;
+                item = snow_canvas_test::resolvedArrow(item);
+                const auto image = render(item);
+                for (int direction : {-1, 1}) {
+                    const int tip = 160 + direction * 100;
+                    require(qAlpha(image.pixel(tip + direction * 2, 110)) == 0 &&
+                                qAlpha(image.pixel(tip - direction * 4, 122)) == 0,
+                            "rounded solid tips must stay narrow and within the endpoints");
+                    require(qAlpha(image.pixel(tip - direction * 4, 110)) > 100,
+                            "a solid tip must reach the arrow endpoint");
+                }
+                for (int x = 65; x < 255; ++x) {
+                    const int alpha = qAlpha(image.pixel(x, 110));
+
+                    require(alpha >= 126 && alpha <= 129,
+                            "solid heads join the shaft without gaps or doubled alpha");
+                }
+            }
+            if (head == SNOW_ARROWHEAD_TRIANGLE) {
+                const auto& ink = snow_canvas_stroke_rendering::geometry(item).ink;
+                require(ink.contains(QPointF(-16, 55)) && ink.contains(QPointF(16, 55)) &&
+                            !ink.contains(QPointF(0, 55)),
+                        "short double-headed arrows retain two distinct sets of shoulders");
+            }
+        }
+    }
+
+    const auto source = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_STRAIGHT,
+                              SNOW_ARROWHEAD_DIAMOND);
+    const SnowArrowPoint points[] = {{-24, 0}, {24, 0}};
+    SnowSceneDisplayItem raw = source;
+    raw.arrow_points = points;
+    raw.stroke_width = 72;
+    const auto shortArrow = snow_canvas_test::resolvedArrow(raw);
+    const auto& ink = snow_canvas_stroke_rendering::geometry(shortArrow).ink;
+    for (int side : {-1, 1}) {
+        require(ink.contains(QPointF(-5, side * 31)) && !ink.contains(QPointF(-5, side * 35)),
+                "a shaft wider than the diamond eases into both shoulders without square spikes");
+    }
+}
+
+void curvedHoverFollowsTheVisibleShaft() {
+    auto source =
+        arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_CURVE, SNOW_ARROWHEAD_DIAMOND);
+    SnowSceneDisplayItem raw = source;
+    SnowArrowPoint points[] = {{0, 400}, {0, 0}, {50, 0}};
+    raw.arrow_points = points;
+    raw.arrow_point_count = std::size(points);
+    for (int direction = 0; direction < 2; ++direction) {
+        const auto scene = snow_canvas_test::resolvedArrow(raw);
+        const auto overlay = snow_canvas_test::arrowHover(scene, 1);
+        const auto ink = render(scene);
+        QImage hover(ink.size(), ink.format());
+        hover.fill(Qt::transparent);
+        OverlayDisplayInfo info{};
+        info.camera_zoom = 1;
+        info.surface_width = hover.width();
+        info.surface_height = hover.height();
+        QPainter painter(&hover);
+        painter.setRenderHint(QPainter::Antialiasing);
+        snow_canvas_renderer::renderOverlayItems(painter, info, &overlay, 1, QRegion(hover.rect()));
+        painter.end();
+        int highlighted = 0;
+        // The crest of the terminal cubic lies outside the diamond.
+        for (int y = 75; y < 90; ++y) {
+            for (int x = 160; x < 192; ++x) {
+                if (qAlpha(hover.pixel(x, y)) < 128)
+                    continue;
+                require(qAlpha(ink.pixel(x, y)) > 128,
+                        "the hover hairline must follow the painted cubic outside the head");
+                ++highlighted;
+            }
+        }
+        require(highlighted > 20, "the curved shaft must remain highlighted");
+        std::reverse(std::begin(points), std::end(points));
+        std::swap(raw.arrow_start_head, raw.arrow_end_head);
+    }
+}
+
+void shortArrowsKeepTheirFreeCap() {
+    auto source = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_STRAIGHT,
+                        SNOW_ARROWHEAD_TRIANGLE);
+    SnowSceneDisplayItem raw = source;
+    raw.stroke_width = 72;
+    for (double length : {10., 49., 50., 51., 52.}) {
+        SnowArrowPoint points[] = {{0, 0}, {length, 0}};
+        raw.arrow_points = points;
+        for (int direction = 0; direction < 2; ++direction) {
+            const auto image = render(snow_canvas_test::resolvedArrow(raw));
+            require(qAlpha(image.pixel(125, 110)) == 255 && !qAlpha(image.pixel(123, 110)) &&
+                        !qAlpha(image.pixel(125, 130)),
+                    "the unheaded end must retain its round cap as the shaft shortens");
+            require(!qAlpha(image.pixel(161 + static_cast<int>(length), 110)),
+                    "a short arrow must not extend beyond the tip");
+            std::swap(points[0], points[1]);
+            std::swap(raw.arrow_start_head, raw.arrow_end_head);
+        }
+    }
+}
+
+void mixedHeadsKeepTheirOrderAtEveryOpacity() {
+    auto source = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT);
+    SnowSceneDisplayItem raw = source;
+    SnowArrowPoint points[] = {{0, 0}, {100, 0}, {100, 80}, {20, 80}, {20, 0}};
+    raw.arrow_points = points;
+    raw.arrow_point_count = std::size(points);
+    raw.arrow_start_head = SNOW_ARROWHEAD_TRIANGLE;
+    raw.arrow_end_head = SNOW_ARROWHEAD_CIRCLE_OUTLINE;
+    raw.stroke_width = 8;
+    for (int direction = 0; direction < 2; ++direction) {
+        auto item = snow_canvas_test::resolvedArrow(raw);
+        for (double opacity : {1., 0.99}) {
+            item.opacity = opacity;
+            const auto image = render(item);
+            const auto overlap = image.pixelColor(180, 110);
+            require(overlap.alpha() > 245 && overlap.red() < 32,
+                    "the filled head must stay visible over the hollow head's background");
+        }
+        std::reverse(std::begin(points), std::end(points));
+        std::swap(raw.arrow_start_head, raw.arrow_end_head);
+    }
+}
+
+void retainCurve(SnowCanvasSceneItem& item) {
+    const auto bounds = snow_canvas_render_geometry::arrowPath({}, item).boundingRect();
+    SnowPathChunk chunk{};
+    chunk.stable_id = 1;
+    chunk.command_count = item.arrow_path_command_count;
+    chunk.start_x = item.arrow_path_commands[0].point.x;
+    chunk.start_y = item.arrow_path_commands[0].point.y;
+    chunk.min_x = bounds.left();
+    chunk.min_y = bounds.top();
+    chunk.max_x = bounds.right();
+    chunk.max_y = bounds.bottom();
+    SnowPathChunkRange range{};
+    range.insert_chunk_count = 1;
+    require(item.applyPathGeometryPatch(0, 1, &range, 1, &chunk, 1, item.arrow_path_commands,
+                                        chunk.command_count, false, true),
+            "accept the retained arrow curve");
+}
+
+void curvedShaftPreservesPatternAfterTheFirstSegment() {
+    const auto source =
+        arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_CURVE, SNOW_ARROWHEAD_NONE);
+    SnowSceneDisplayItem raw = source;
+    const SnowArrowPoint points[] = {{0, 0}, {50, 0}, {500, 50}};
+    raw.arrow_points = points;
+    raw.arrow_point_count = std::size(points);
+    raw.stroke_width = 4;
+    // Keep both paths on the device so Qt measures the entire first span.
+    auto info = displayInfo(640, 320);
+    info.camera_center_x = 250;
+    const auto paintCurve = [&](const SnowCanvasSceneItem& item, bool coverage) {
+        QImage image(640, 320, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        if (coverage) {
+            QPainter painter(&image);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.translate(snow_canvas_render_geometry::canvasToView(
+                snow_canvas_render_geometry::sceneProjection(info), item.center_x, item.center_y));
+            painter.fillPath(snow_canvas_stroke_rendering::geometry(item).ink, Qt::black);
+        } else {
+            paint(image, item, info, QRegion(image.rect()));
+        }
+        return image;
+    };
+    const auto checkPhase = [](const QImage& before, const QImage& after) {
+        int visible = 0;
+        // Only the unmodified span, away from both endpoints. Qt flattens
+        // cubics differently from the engine, allowing subpixel edge changes.
+        for (int y = 0; y < before.height(); ++y) {
+            for (int x = 170; x < 530; ++x) {
+                const int a = qAlpha(before.pixel(x, y));
+                const int b = qAlpha(after.pixel(x, y));
+                require(std::abs(a - b) < 64, "a growing first cubic must preserve dash phase");
+                visible += a > 128;
+            }
+        }
+        require(visible > 300, "expected a visible patterned second span");
+    };
+    for (auto pattern : {SNOW_STROKE_STYLE_DOTTED, SNOW_STROKE_STYLE_DASHED}) {
+        raw.arrow_stroke_style = pattern;
+        raw.arrow_start_head = SNOW_ARROWHEAD_NONE;
+        const auto plain = snow_canvas_test::resolvedArrow(raw);
+        raw.arrow_start_head = SNOW_ARROWHEAD_TRIANGLE;
+        auto headed = snow_canvas_test::resolvedArrow(raw);
+        const auto reference = paintCurve(plain, false);
+        checkPhase(reference, paintCurve(headed, false));
+        checkPhase(paintCurve(plain, true), paintCurve(headed, true));
+        retainCurve(headed);
+        checkPhase(reference, paintCurve(headed, false));
+    }
+}
+
+void solidHeadsPreserveCrossingsAndOverlappingHeads() {
+    auto source = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_STRAIGHT,
+                        SNOW_ARROWHEAD_TRIANGLE);
+    SnowSceneDisplayItem raw = source;
+    const SnowArrowPoint folded[] = {{-100, 10}, {100, 10}, {100, 80},
+                                     {-100, 80}, {-100, 0}, {0, 0}};
+    raw.arrow_points = folded;
+    raw.arrow_point_count = std::size(folded);
+    raw.stroke_width = 8;
+    for (auto alpha : {255, 128}) {
+        raw.stroke.a = static_cast<std::uint8_t>(alpha);
+        auto image = render(snow_canvas_test::resolvedArrow(raw));
+        for (int x = -7; x <= 2; ++x)
+            require(qAlpha(image.pixel(160 + x, 120)) == alpha,
+                    "trimming a head must preserve the crossing shaft");
+    }
+
+    SnowArrowPoint ends[] = {{-20, 0}, {0, 0}};
+    raw.arrow_points = ends;
+    raw.arrow_point_count = std::size(ends);
+    raw.stroke_width = 32;
+    raw.arrow_start_head = SNOW_ARROWHEAD_CIRCLE;
+    for (auto alpha : {255, 128}) {
+        raw.stroke.a = static_cast<std::uint8_t>(alpha);
+        const auto forward = render(snow_canvas_test::resolvedArrow(raw), 2);
+        std::swap(ends[0], ends[1]);
+        std::swap(raw.arrow_start_head, raw.arrow_end_head);
+        const auto reverse = render(snow_canvas_test::resolvedArrow(raw), 2);
+        require(qAlpha(forward.pixel(110, 110)) == alpha,
+                "the overlapping circle must remain visible");
+        for (int y = 0; y < forward.height(); ++y)
+            for (int x = 0; x < forward.width(); ++x) {
+                const auto a = qAlpha(forward.pixel(x, y)), b = qAlpha(reverse.pixel(x, y));
+                require(std::abs(a - b) < 16,
+                        "reversing the arrow and swapping heads preserves coverage");
+                require(std::max(a, b) <= alpha + 1, "overlapping heads receive alpha once");
+            }
+    }
+}
+
+void patternedSolidHeadsKeepNativeShaft() {
+    for (auto pattern : {SNOW_STROKE_STYLE_DOTTED, SNOW_STROKE_STYLE_DASHED}) {
+        auto source = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_STRAIGHT,
+                            SNOW_ARROWHEAD_NONE);
+        source.arrow_stroke_style = pattern;
+        for (double width : {1.0, 2.0}) {
+            source.stroke_width = width;
+            const auto reference = render(source);
+            SnowSceneDisplayItem raw = source;
+            raw.arrow_end_head = SNOW_ARROWHEAD_TRIANGLE;
+            for (auto start : {SNOW_ARROWHEAD_NONE, SNOW_ARROWHEAD_TRIANGLE}) {
+                raw.arrow_start_head = start;
+                snow_canvas_stroke_rendering::takeDiagnostics();
+                const auto image = render(snow_canvas_test::resolvedArrow(raw));
+                const auto d = snow_canvas_stroke_rendering::takeDiagnostics();
+                require(!d.geometryBuilds && !d.strokeBuilds && !d.coverageUnions,
+                        "opaque patterned arrows use native pens without building stroke paths");
+                // Subpixel starts can change cap antialiasing slightly, but
+                // must not shift the pattern or fill its gaps.
+                raw.stroke.a = 128;
+                const auto translucent = render(snow_canvas_test::resolvedArrow(raw));
+                raw.stroke.a = 255;
+                for (int y = 108; y <= 111; ++y)
+                    for (int x = 100; x < 220; ++x) {
+                        const auto coverage = qAlpha(image.pixel(x, y));
+                        require(std::abs(coverage - qAlpha(reference.pixel(x, y))) <= 12,
+                                "solid heads must preserve the original dots, gaps and dash phase");
+                        require(std::abs(qAlpha(translucent.pixel(x, y)) * 2 - coverage) <= 3,
+                                "transparency preserves native pattern coverage");
+                    }
+            }
+        }
+    }
+}
+
+void flatArrowJoinsPreserveInteriorCaps() {
+    const auto source =
+        arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_STRAIGHT, SNOW_ARROWHEAD_NONE);
+    SnowSceneDisplayItem raw = source;
+    raw.stroke_width = 12;
+    for (auto pattern : {SNOW_STROKE_STYLE_DOTTED, SNOW_STROKE_STYLE_DASHED}) {
+        raw.arrow_stroke_style = pattern;
+        // At these lengths the neck cuts through a short mark or its round cap.
+        for (double length : {188.0, 200.0, 224.0}) {
+            const SnowArrowPoint points[] = {
+                {-100, 0}, {-80, 0}, {length - 120, 0}, {length - 100, 0}};
+            raw.arrow_points = points;
+            raw.arrow_point_count = std::size(points);
+            raw.arrow_start_head = raw.arrow_end_head = SNOW_ARROWHEAD_NONE;
+            const auto reference = render(snow_canvas_test::resolvedArrow(raw));
+            raw.arrow_start_head = raw.arrow_end_head = SNOW_ARROWHEAD_DIAMOND;
+            const auto item = snow_canvas_test::resolvedArrow(raw);
+            const auto ends = snow_canvas_render_geometry::shaftEnds(
+                item.arrowhead_primitives, item.arrowhead_primitive_count);
+            require(ends.flatStart && ends.flatEnd, "short diamonds need flat joins");
+            const auto image = render(item);
+            for (int x = 85; x < 220; ++x)
+                require(std::abs(qAlpha(image.pixel(x, 110)) - qAlpha(reference.pixel(x, 110))) <
+                            12,
+                        "flat joins must preserve round caps on the rest of the shaft");
+            const auto& ink = snow_canvas_stroke_rendering::geometry(item).ink;
+            const double join = item.arrow_path_commands[item.arrow_path_command_count - 1].point.x;
+            for (int side : {-1, 1}) {
+                require(ink.contains({join - 2, side * 3.0}), "the last mark reaches the neck");
+                require(!ink.contains({join + 3, side * 4.2}),
+                        "a partial mark must not bulge past the diamond shoulder");
+            }
+        }
+    }
+}
+
+void patternedCurvesKeepPhaseAcrossSurfaces() {
+    const auto source = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_CURVE,
+                              SNOW_ARROWHEAD_TRIANGLE);
+    const SnowArrowPoint points[] = {{-900, -800}, {900, 800}, {-900, 800}};
+    SnowSceneDisplayItem raw = source;
+    raw.arrow_points = points;
+    raw.arrow_point_count = std::size(points);
+    raw.stroke_width = 5;
+    // Exercise both native patterns and curves larger than the layer budget.
+    for (int scale : {1, 2}) {
+        auto info = displayInfo(1000 * scale, 900 * scale);
+        info.camera_zoom = 0.5 * scale;
+        for (auto pattern : {SNOW_STROKE_STYLE_DOTTED, SNOW_STROKE_STYLE_DASHED}) {
+            raw.arrow_stroke_style = pattern;
+            auto opaque = snow_canvas_test::resolvedArrow(raw);
+            // The viewport supplies retained chunks, while standalone renderers
+            // can carry the same curve as inline commands.
+            if (pattern == SNOW_STROKE_STYLE_DASHED)
+                retainCurve(opaque);
+            auto translucent = opaque;
+            translucent.stroke.a = 128;
+            const auto paintCurve = [&](const SnowCanvasSceneItem& item) {
+                QImage image(1000 * scale, 900 * scale, QImage::Format_ARGB32_Premultiplied);
+                image.fill(Qt::transparent);
+                paint(image, item, info, QRegion(image.rect()));
+                const QRect region(100 * scale, 450 * scale, 800 * scale, 450 * scale);
+                QImage tile(region.size(), image.format());
+                tile.fill(Qt::transparent);
+                paint(tile, item, info, QRegion(region), region.topLeft());
+                require(tile == image.copy(region),
+                        "partial repaint must preserve the curve phase");
+                return image;
+            };
+            const auto original = paintCurve(opaque);
+            const auto image = paintCurve(translucent);
+            int visible = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                const auto* src = reinterpret_cast<const QRgb*>(original.constScanLine(y));
+                const auto* dst = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+                for (int x = 0; x < image.width(); ++x) {
+                    require(std::abs(2 * qAlpha(dst[x]) - qAlpha(src[x])) <= 3,
+                            "changing opacity must not restart the pattern on a curve");
+                    visible += qAlpha(dst[x]) > 0;
+                }
+            }
+            require(visible > 2500 * scale, "patterned shaft must be visible");
+        }
+    }
+}
+
+void translucentPatternRespectsDeviceScaleAndClip() {
+    auto raw = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_CURVE,
+                     SNOW_ARROWHEAD_TRIANGLE);
+    raw.arrow_stroke_style = SNOW_STROKE_STYLE_DOTTED;
+    raw.stroke_width = 3;
+    const auto opaque = snow_canvas_test::resolvedArrow(raw);
+    auto translucent = opaque;
+    translucent.opacity = 0.5;
+    translucent.stroke.a = 128;
+    for (double dpr : {1.0, 1.5, 2.0}) {
+        const auto original = render(opaque, 1.25, dpr);
+        const auto image = render(translucent, 1.25, dpr);
+        int visible = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x) {
+                const auto a = qAlpha(image.pixel(x, y));
+                require(
+                    std::abs(4 * a - qAlpha(original.pixel(x, y))) <= 6,
+                    "device scale must preserve native dots and apply both opacity factors once");
+                visible += a > 0;
+            }
+        require(visible > 100, "scaled group is visible");
+        auto info = displayInfo();
+        info.camera_zoom = 1.25;
+        QImage cropped(image.size(), image.format());
+        cropped.setDevicePixelRatio(dpr);
+        cropped.fill(Qt::transparent);
+        const QRect region(160, 40, 140, 120);
+        paint(cropped, translucent, info, QRegion(region));
+        const QRect pixels(QPoint(160, 40) * dpr, QSize(140, 120) * dpr);
+        require(cropped.copy(pixels) == image.copy(pixels),
+                "partial repaint keeps the original pattern phase");
+        require(!qAlpha(cropped.pixel(QPoint(35, 122) * dpr)),
+                "the group must respect the outer clip");
+        QImage tile(pixels.size(), image.format());
+        tile.setDevicePixelRatio(dpr);
+        tile.fill(Qt::transparent);
+        paint(tile, translucent, info, QRegion(region), region.topLeft());
+        require(tile == image.copy(pixels), "translated filter tiles retain the same dash phase");
+    }
+}
+
+void taperedHeadBoundsFollowThePaintedEdge() {
+    const auto source = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_STRAIGHT,
+                              SNOW_ARROWHEAD_TRIANGLE_OUTLINE);
+    SnowSceneDisplayItem raw = source;
+    raw.arrow_shaft_type = SNOW_ARROW_SHAFT_TYPE_TAPERED;
+    raw.stroke_width = 32;
+    SnowArrowPathCommand shaft[2]{};
+    shaft[0].kind = SNOW_ARROW_PATH_COMMAND_MOVE_TO;
+    shaft[0].point = {-50, 0};
+    shaft[1].kind = SNOW_ARROW_PATH_COMMAND_LINE_TO;
+    shaft[1].point = {100, 0};
+    raw.arrow_path_commands = shaft;
+    raw.arrow_path_command_count = std::size(shaft);
+    SnowArrowheadPrimitive head{};
+    head.kind = SNOW_ARROWHEAD_PRIMITIVE_POLYGON;
+    head.points[0] = head.points[3] = {-100, 0};
+    head.points[1] = {-50, -30};
+    head.points[2] = {-50, 30};
+    head.point_count = 4;
+    raw.arrowhead_primitives = &head;
+    raw.arrowhead_primitive_count = 1;
+    for (bool outlined : {false, true}) {
+        raw.arrow_start_head = outlined ? SNOW_ARROWHEAD_TRIANGLE_OUTLINE : SNOW_ARROWHEAD_TRIANGLE;
+        head.fill_mode = outlined ? SNOW_ARROWHEAD_FILL_BACKGROUND : SNOW_ARROWHEAD_FILL_STROKE;
+        const SnowCanvasSceneItem item(raw);
+        const auto bounds = snow_canvas_render_geometry::sceneItemBounds(displayInfo(), item);
+        const int left = outlined ? 44 : 60;
+        require(bounds.left() == left, "only outlined tapered heads need half a stroke of padding");
+        const auto image = render(item);
+        require(!qAlpha(image.pixel(left - 1, 110)) && qAlpha(image.pixel(left + 1, 110)),
+                "the tapered head starts at its repaint boundary");
+    }
+}
+
+void solidPolygonPrimitivesKeepTheirSilhouette() {
+    for (bool indented : {false, true}) {
+        auto raw = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT);
+        raw.arrow_end_head = indented ? SNOW_ARROWHEAD_INDENTED_TRIANGLE : SNOW_ARROWHEAD_TRIANGLE;
+        raw.stroke_width = 32;
+        for (auto pattern :
+             {SNOW_STROKE_STYLE_SOLID, SNOW_STROKE_STYLE_DASHED, SNOW_STROKE_STYLE_DOTTED}) {
+            raw.arrow_stroke_style = pattern;
+            const auto item = snow_canvas_test::resolvedArrow(raw);
+            const auto image = render(item);
+            const auto alpha = [&](int x, int y) {
+                return qAlpha(image.pixel(image.width() / 2 + x, image.height() / 2 + y));
+            };
+            require(alpha(102, 0) == 0 && alpha(98, 2) > 100 && alpha(96, 7) == 0,
+                    "the tip curves gently into the leading edges without a protruding cap");
+            require(alpha(25, 37) > 200 && alpha(20, 42) == 0 && alpha(16, 36) == 0,
+                    "the rounded shoulder cuts off only the outer corner of the polygon");
+            require((alpha(24, 22) == 0) == indented,
+                    "the rear notch stays open above the thick shaft");
+        }
+    }
+}
+
+void solidArrowHoverOutlinesTheHeadAndStopsAtItsBase() {
+    auto raw = arrow(SNOW_STROKE_RENDERING_STYLE_ARCHITECT, SNOW_ARROW_TYPE_STRAIGHT,
+                     SNOW_ARROWHEAD_TRIANGLE);
+    raw.stroke_width = 32;
+    const auto scene = snow_canvas_test::resolvedArrow(raw);
+    for (double zoom : {0.5, 1.0, 1.5}) {
+        auto overlay = snow_canvas_test::arrowHover(scene, zoom);
+        const QImage original = render(scene, zoom);
+        QImage highlight(original.size(), original.format());
+        highlight.fill(Qt::transparent);
+        OverlayDisplayInfo info{};
+        info.camera_zoom = zoom;
+        info.surface_width = highlight.width();
+        info.surface_height = highlight.height();
+        const auto bounds =
+            snow_canvas_render_geometry::overlayItemBounds(info, overlay).toAlignedRect();
+        QPainter painter(&highlight);
+        painter.setRenderHint(QPainter::Antialiasing);
+        snow_canvas_renderer::renderOverlayItems(painter, info, &overlay, 1,
+                                                 QRegion(highlight.rect()));
+        painter.end();
+        int shaftAlpha = 0;
+        int edgePixels = 0;
+        for (int y = 0; y < highlight.height(); ++y) {
+            shaftAlpha += qAlpha(highlight.pixel(120, y));
+            for (int x = 160; x < highlight.width(); ++x) {
+                const int alpha = qAlpha(highlight.pixel(x, y));
+                require(!alpha || bounds.contains(x, y),
+                        "hover repaint bounds must contain the expanded shoulders");
+                const double dx = (x + 0.5 - 160) / zoom;
+                const double dy = std::abs(y + 0.5 - 110) / zoom;
+                if (dx > 40 && dx < 75 && dy < 8)
+                    require(!alpha,
+                            "the head interior must show its original colour through hover");
+                const int coverage = qAlpha(original.pixel(x, y));
+                if ((dx > 50 || dy > 17) && coverage > 64 && coverage < 192) {
+                    require(alpha > 32, "hover outline must follow the rounded tips and shoulders");
+                    ++edgePixels;
+                }
+            }
+        }
+        require(edgePixels > 10, "expected visible antialiased arrowhead edges");
+        require(std::abs(shaftAlpha - 255) <= 2, "hover shaft remains one screen pixel wide");
+        const double height = snow_canvas_stroke_rendering::geometry(overlay).paintBounds.height();
+        SnowSceneDisplayItem thin = scene;
+        thin.stroke_width = 8;
+        const auto thinOverlay = snow_canvas_test::arrowHover(thin, zoom);
+        overlay = static_cast<const SnowOverlayDisplayItem&>(thinOverlay);
+        require(snow_canvas_stroke_rendering::geometry(overlay).paintBounds.height() < height,
+                "a document width change must invalidate the cached hover head");
+    }
+
+    for (auto shape :
+         {SNOW_ARROWHEAD_TRIANGLE, SNOW_ARROWHEAD_INDENTED_TRIANGLE,
+          SNOW_ARROWHEAD_INVERTED_TRIANGLE, SNOW_ARROWHEAD_DIAMOND, SNOW_ARROWHEAD_SQUARE}) {
+        raw.arrow_start_head = raw.arrow_end_head = shape;
+        const auto overlay = snow_canvas_test::arrowHover(raw, 1);
+        QImage image(320, 220, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        OverlayDisplayInfo info{};
+        info.camera_zoom = 1;
+        info.surface_width = image.width();
+        info.surface_height = image.height();
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        snow_canvas_renderer::renderOverlayItems(painter, info, &overlay, 1, QRegion(image.rect()));
+        painter.end();
+        const auto alpha = [&](int x, int y) { return qAlpha(image.pixel(x + 160, y + 110)); };
+        require(alpha(0, 0) > 0, "hover shaft connects both heads");
+        for (int side : {-1, 1}) {
+            require(alpha(side * 100, 0) > 0, "hover outline reaches both tips");
+            require(!alpha(side * 80, 0) && !alpha(side * 80, 4),
+                    "neither a centreline nor a fill should cover a solid head");
+        }
+    }
 }
 
 void allArrowheadPrimitivesRespectCaps() {
@@ -804,6 +1356,13 @@ void chunkBoundariesPreservePatternPhase() {
                 "styled arrow accepts retained centerline chunks");
         require(render(unchunked) == render(chunked),
                 "continuous path chunks must preserve dash/dot phase across their boundary");
+        unchunked.stroke_rendering_style = chunked.stroke_rendering_style =
+            SNOW_STROKE_RENDERING_STYLE_ARCHITECT;
+        const auto original = render(unchunked);
+        const auto retained = render(chunked);
+        for (int x = 160; x < 250; ++x)
+            require(std::abs(qAlpha(original.pixel(x, 110)) - qAlpha(retained.pixel(x, 110))) <= 12,
+                    "native pens continue the pattern at the cumulative chunk distance");
     }
 }
 
@@ -822,7 +1381,7 @@ void translationAndRotationPreserveSeededGeometry() {
     raw.center_y = -24;
     raw.rotation = 0.37;
     raw.arrow_points = points.data();
-    SnowCanvasSceneItem transformed(raw);
+    auto transformed = snow_canvas_test::resolvedArrow(raw);
     const QPainterPath actual = snow_canvas_stroke_rendering::geometry(transformed).ink;
     const QRectF a = actual.boundingRect();
     const QRectF b = expected.boundingRect();
@@ -933,24 +1492,9 @@ void runtimeArrowRecolourAndOpacityRetainInk() {
         const QPointF moved = rotation.map(QPointF(point.x, point.y));
         point = {moved.x(), moved.y()};
     }
-    std::vector<SnowArrowheadPrimitive> rotatedHeads(source.arrowhead_primitives,
-                                                     source.arrowhead_primitives +
-                                                         source.arrowhead_primitive_count);
-    for (auto& primitive : rotatedHeads) {
-        const QPointF center = rotation.map(QPointF(primitive.center.x, primitive.center.y));
-        primitive.center = {center.x(), center.y()};
-        for (std::uint32_t i = 0; i < primitive.point_count; ++i) {
-            const QPointF moved =
-                rotation.map(QPointF(primitive.points[i].x, primitive.points[i].y));
-            primitive.points[i] = {moved.x(), moved.y()};
-        }
-    }
     SnowSceneDisplayItem rotatedSource = source;
     rotatedSource.arrow_points = rotatedPoints.data();
-    rotatedSource.arrow_path_commands = nullptr;
-    rotatedSource.arrow_path_command_count = 0;
-    rotatedSource.arrowhead_primitives = rotatedHeads.data();
-    SnowCanvasSceneItem rotatedItem(rotatedSource);
+    const auto rotatedItem = snow_canvas_test::resolvedArrow(rotatedSource);
     const QPainterPath after =
         rotation.inverted().map(snow_canvas_stroke_rendering::geometry(rotatedItem).ink);
     QPainterPathStroker boundaryStroker;
@@ -1217,6 +1761,19 @@ int main(int argc, char** argv) {
         return 0;
     }
     publicStrokeCoverageMatchesCanvasLines();
+    filledArrowheadsKeepSubtleRounding();
+    curvedHoverFollowsTheVisibleShaft();
+    shortArrowsKeepTheirFreeCap();
+    mixedHeadsKeepTheirOrderAtEveryOpacity();
+    curvedShaftPreservesPatternAfterTheFirstSegment();
+    taperedHeadBoundsFollowThePaintedEdge();
+    solidPolygonPrimitivesKeepTheirSilhouette();
+    solidHeadsPreserveCrossingsAndOverlappingHeads();
+    patternedSolidHeadsKeepNativeShaft();
+    flatArrowJoinsPreserveInteriorCaps();
+    patternedCurvesKeepPhaseAcrossSurfaces();
+    translucentPatternRespectsDeviceScaleAndClip();
+    solidArrowHoverOutlinesTheHeadAndStopsAtItsBase();
     if (application.arguments().contains(QStringLiteral("--arrow-outline-only"))) {
         arrowOutlinesCoverGeometryAndPreserveDisabledPixels();
         runtimeArrowRecolourAndOpacityRetainInk();

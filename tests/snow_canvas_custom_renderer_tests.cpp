@@ -610,7 +610,7 @@ void ownedAxisAlignedFreeDrawChunksRenderWithoutRawGeometry() {
     require(item.needsArrowTextClip(2.0), "wider strokes invalidate clip decisions");
     item.stroke_width = 6.0;
     item.arrow_end_head = SNOW_ARROWHEAD_ARROW;
-    require(item.needsArrowTextClip(2.0), "fallback arrowheads retain conservative clipping");
+    require(item.needsArrowTextClip(2.0), "arrowhead metadata keeps text clipping conservative");
     item.arrow_end_head = SNOW_ARROWHEAD_NONE;
     SnowCanvasSceneItem copied(item);
     require(!copied.needsArrowTextClip(2.0), "copied geometry recomputes its clip decision");

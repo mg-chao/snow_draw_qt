@@ -139,15 +139,9 @@ struct ArrowRenderProjection {
 };
 
 using snow_canvas_render_geometry::alignedRectForBounds;
-using snow_canvas_render_geometry::arrowEndpointGeometry;
-using snow_canvas_render_geometry::arrowheadAngleDegrees;
-using snow_canvas_render_geometry::arrowheadSize;
-using snow_canvas_render_geometry::arrowPathForPoints;
 using snow_canvas_render_geometry::arrowPathFromCommands;
-using snow_canvas_render_geometry::arrowPointsToView;
 using snow_canvas_render_geometry::canvasToView;
 using snow_canvas_render_geometry::overlayItemBounds;
-using snow_canvas_render_geometry::rotatePoint;
 using snow_canvas_render_geometry::roundedRectPath;
 using snow_canvas_render_geometry::sceneItemBounds;
 using snow_canvas_render_geometry::toViewCornerRadii;
@@ -383,111 +377,6 @@ ArrowRenderProjection focusConnectionProjection(const OverlayDisplayInfo& displa
     };
 }
 
-void drawArrowhead(QPainter& painter, const QVector<QPointF>& points, SnowArrowType arrowType,
-                   bool atStart, SnowArrowhead head, SnowStrokeStyle style, double strokeWidth,
-                   double zoom, double arrowRatio, const QColor& stroke, const QColor& background) {
-    if (head == SNOW_ARROWHEAD_NONE || points.size() < 2) {
-        return;
-    }
-
-    QPointF endpoint;
-    QPointF previous;
-    QPointF direction;
-    double segmentLength = 0.0;
-    if (!arrowEndpointGeometry(points, arrowType, atStart, &endpoint, &previous, &direction,
-                               &segmentLength)) {
-        return;
-    }
-
-    const double ratio = snowCanvasNormalizeArrowRatio(arrowRatio);
-    const double size = arrowheadSize(head) * zoom * ratio;
-    const double lengthMultiplier =
-        (head == SNOW_ARROWHEAD_DIAMOND || head == SNOW_ARROWHEAD_DIAMOND_OUTLINE) ? 0.25 : 0.5;
-    const double minSize = qMin(size, segmentLength * lengthMultiplier);
-    const QPointF base(endpoint.x() - direction.x() * minSize,
-                       endpoint.y() - direction.y() * minSize);
-    const double angle = arrowheadAngleDegrees(head) / kRadiansToDegrees;
-    const QPointF wing1 = rotatePoint(base, endpoint, -angle);
-    const QPointF wing2 = rotatePoint(base, endpoint, angle);
-
-    painter.save();
-    QPen pen(stroke, strokeWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    applyArrowStrokeStyle(pen, style);
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
-
-    switch (head) {
-    case SNOW_ARROWHEAD_DOT:
-    case SNOW_ARROWHEAD_CIRCLE:
-    case SNOW_ARROWHEAD_CIRCLE_OUTLINE: {
-        const double strokeAdjustment = strokeWidth - 2.0;
-        const double diameter = qMin((arrowheadSize(head) * zoom + strokeAdjustment) * ratio,
-                                     segmentLength * lengthMultiplier + strokeAdjustment);
-        const QRectF rect(endpoint.x() - diameter / 2.0, endpoint.y() - diameter / 2.0, diameter,
-                          diameter);
-        painter.setBrush((head == SNOW_ARROWHEAD_CIRCLE_OUTLINE) ? QBrush(background)
-                                                                 : QBrush(stroke));
-        painter.drawEllipse(rect);
-        break;
-    }
-    case SNOW_ARROWHEAD_INDENTED_TRIANGLE:
-    case SNOW_ARROWHEAD_TRIANGLE:
-    case SNOW_ARROWHEAD_TRIANGLE_OUTLINE: {
-        QPainterPath path;
-        path.moveTo(endpoint);
-        path.lineTo(wing1);
-        if (head == SNOW_ARROWHEAD_INDENTED_TRIANGLE) {
-            const QPointF midpoint = (wing1 + wing2) * 0.5;
-            path.lineTo(midpoint + (endpoint - midpoint) * 0.25);
-        }
-        path.lineTo(wing2);
-        path.closeSubpath();
-        painter.setBrush((head == SNOW_ARROWHEAD_TRIANGLE_OUTLINE) ? QBrush(background)
-                                                                   : QBrush(stroke));
-        painter.drawPath(path);
-        break;
-    }
-    case SNOW_ARROWHEAD_DIAMOND:
-    case SNOW_ARROWHEAD_DIAMOND_OUTLINE: {
-        const QPointF opposite(endpoint.x() - direction.x() * minSize * 2.0,
-                               endpoint.y() - direction.y() * minSize * 2.0);
-        QPainterPath path;
-        path.moveTo(endpoint);
-        path.lineTo(wing1);
-        path.lineTo(opposite);
-        path.lineTo(wing2);
-        path.closeSubpath();
-        painter.setBrush((head == SNOW_ARROWHEAD_DIAMOND_OUTLINE) ? QBrush(background)
-                                                                  : QBrush(stroke));
-        painter.drawPath(path);
-        break;
-    }
-    case SNOW_ARROWHEAD_CROWFOOT_ONE: {
-        painter.drawLine(wing1, wing2);
-        break;
-    }
-    case SNOW_ARROWHEAD_CROWFOOT_MANY:
-    case SNOW_ARROWHEAD_CROWFOOT_ONE_OR_MANY: {
-        const QPointF crowWing1 = rotatePoint(endpoint, base, -angle);
-        const QPointF crowWing2 = rotatePoint(endpoint, base, angle);
-        painter.drawLine(crowWing1, base);
-        painter.drawLine(crowWing2, base);
-        if (head == SNOW_ARROWHEAD_CROWFOOT_ONE_OR_MANY) {
-            painter.drawLine(wing1, wing2);
-        }
-        break;
-    }
-    case SNOW_ARROWHEAD_ARROW:
-    case SNOW_ARROWHEAD_BAR:
-    default:
-        painter.drawLine(wing1, endpoint);
-        painter.drawLine(wing2, endpoint);
-        break;
-    }
-
-    painter.restore();
-}
-
 void applyArrowheadDashMode(QPen& pen, SnowArrowheadDashMode dashMode,
                             SnowStrokeStyle inheritedStyle) {
     switch (dashMode) {
@@ -513,6 +402,17 @@ void drawArrowheadPrimitive(QPainter& painter, const ArrowRenderProjection& proj
                             const SnowArrowheadPrimitive& primitive, SnowStrokeStyle inheritedStyle,
                             const QColor& stroke, double strokeWidth) {
     if (!stroke.isValid() || stroke.alpha() == 0 || strokeWidth <= 0.0) {
+        return;
+    }
+
+    if (primitive.kind == SNOW_ARROWHEAD_PRIMITIVE_CONTOUR) {
+        const auto contour =
+            snow_canvas_render_geometry::arrowheadContour(projection.view, primitive);
+        if (primitive.outline_only)
+            painter.strokePath(
+                contour, QPen(stroke, strokeWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        else
+            painter.fillPath(contour, stroke);
         return;
     }
 
@@ -543,10 +443,12 @@ void drawArrowheadPrimitive(QPainter& painter, const ArrowRenderProjection& proj
         for (std::uint32_t index = 1; index < pointCount; ++index) {
             path.lineTo(arrowheadPointToView(projection.view, primitive.points[index]));
         }
-        painter.setBrush(primitive.fill_mode == SNOW_ARROWHEAD_FILL_BACKGROUND
-                             ? QBrush(projection.background)
-                             : QBrush(stroke));
-        painter.drawPath(path);
+        if (snow_canvas_render_geometry::isFillOnlyPolygon(primitive)) {
+            painter.fillPath(path, stroke);
+        } else {
+            painter.setBrush(projection.background);
+            painter.drawPath(path);
+        }
         break;
     }
     case SNOW_ARROWHEAD_PRIMITIVE_CIRCLE: {
@@ -585,58 +487,21 @@ void drawArrowheadPrimitives(QPainter& painter, const ArrowRenderProjection& pro
     }
 }
 
-void drawArrowPath(QPainter& painter, const QVector<QPointF>& points,
-                   const QPainterPath* pathOverride, const ArrowRenderProjection& projection,
-                   const SnowArrowheadPrimitive* arrowheadPrimitives,
-                   std::uint32_t arrowheadPrimitiveCount, SnowArrowType arrowType,
-                   SnowArrowhead startHead, SnowArrowhead endHead, SnowStrokeStyle style,
-                   bool isFreeDraw, bool roundCaps, const QColor& stroke, double strokeWidth,
-                   double zoom, double arrowRatio, const QColor& background) {
-    const bool hasPath = pathOverride != nullptr && !pathOverride->isEmpty();
-    if ((!hasPath && points.size() < 2) || !stroke.isValid() || stroke.alpha() == 0 ||
-        strokeWidth <= 0.0) {
-        return;
-    }
-
-    painter.save();
-    QPen pen(stroke, strokeWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    if (isFreeDraw) {
-        applyFreeDrawStrokeStyle(pen, style);
-    } else {
-        applyArrowStrokeStyle(pen, style);
-    }
-    if (roundCaps) {
-        pen.setCapStyle(Qt::RoundCap);
-    }
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPath(hasPath ? *pathOverride : arrowPathForPoints(points, arrowType, zoom));
-    if (arrowheadPrimitiveCount > 0) {
-        drawArrowheadPrimitives(painter, projection, arrowheadPrimitives, arrowheadPrimitiveCount,
-                                style, stroke, strokeWidth);
-    } else {
-        drawArrowhead(painter, points, arrowType, true, startHead, style, strokeWidth, zoom,
-                      arrowRatio, stroke, background);
-        drawArrowhead(painter, points, arrowType, false, endHead, style, strokeWidth, zoom,
-                      arrowRatio, stroke, background);
-    }
-    painter.restore();
-}
-
+template <typename Item>
 void drawArrowDisplayItem(QPainter& painter, const ArrowRenderProjection& projection,
-                          const SnowArrowPoint* points, std::uint32_t pointCount,
-                          SnowArrowType arrowType, SnowArrowShaftType shaftType, double arrowRatio,
-                          SnowArrowhead startHead, SnowArrowhead endHead,
-                          SnowStrokeStyle strokeStyle, bool isFreeDraw, bool roundCaps,
-                          const SnowColorRgba8& stroke, double strokeWidth,
-                          const QPainterPath* pathOverride,
-                          const SnowArrowheadPrimitive* arrowheadPrimitives,
-                          std::uint32_t arrowheadPrimitiveCount) {
-    const QVector<QPointF> viewPoints = arrowPointsToView(projection.view, points, pointCount);
-    if (shaftType == SNOW_ARROW_SHAFT_TYPE_TAPERED && pathOverride != nullptr) {
+                          const Item& item, const QPainterPath& path, const SnowColorRgba8& stroke,
+                          bool isFreeDraw = false, bool roundCaps = false) {
+    const auto strokeStyle = item.arrow_stroke_style;
+    const auto strokeWidth = item.stroke_width;
+    const double viewWidth = strokeWidth * projection.view.cameraZoom;
+    if (stroke.a == 0 || viewWidth <= 0)
+        return;
+    if (item.arrow_shaft_type == SNOW_ARROW_SHAFT_TYPE_TAPERED) {
+        const auto startHead = item.arrow_start_head;
+        const auto endHead = item.arrow_end_head;
         painter.save();
         const SnowArrowhead destination = endHead == SNOW_ARROWHEAD_NONE ? startHead : endHead;
-        QPainterPath contour = *pathOverride;
+        QPainterPath contour = path;
         contour.setFillRule(Qt::WindingFill);
         if (destination == SNOW_ARROWHEAD_TRIANGLE_OUTLINE) {
             QPen pen(toQColor(stroke), strokeWidth * projection.view.cameraZoom, Qt::SolidLine,
@@ -644,11 +509,14 @@ void drawArrowDisplayItem(QPainter& painter, const ArrowRenderProjection& projec
             applyArrowStrokeStyle(pen, strokeStyle);
             painter.setPen(pen);
             painter.setBrush(Qt::NoBrush);
-            if (strokeStyle != SNOW_STROKE_STYLE_SOLID && !viewPoints.isEmpty()) {
+            if (strokeStyle != SNOW_STROKE_STYLE_SOLID && item.arrow_points &&
+                item.arrow_point_count) {
                 // Triangle outlines retain solid head edges even with a dashed shaft.
                 // Stroke both paths into one filled area to avoid dark alpha seams.
-                const QPointF tip =
-                    endHead == SNOW_ARROWHEAD_NONE ? viewPoints.front() : viewPoints.back();
+                const QPointF tip = arrowheadPointToView(
+                    projection.view,
+                    item.arrow_points[endHead == SNOW_ARROWHEAD_NONE ? 0
+                                                                     : item.arrow_point_count - 1]);
                 QPainterPath headEdges;
                 for (int i = 1; i + 1 < contour.elementCount(); ++i) {
                     const auto element = contour.elementAt(i);
@@ -676,19 +544,30 @@ void drawArrowDisplayItem(QPainter& painter, const ArrowRenderProjection& projec
             painter.setBrush(toQColor(stroke));
         }
         painter.drawPath(contour);
-        if (arrowheadPrimitiveCount > 0) {
-            drawArrowheadPrimitives(painter, projection, arrowheadPrimitives,
-                                    arrowheadPrimitiveCount, strokeStyle, toQColor(stroke),
-                                    strokeWidth * projection.view.cameraZoom);
-        }
         painter.restore();
-        return;
+    } else {
+        painter.save();
+        QPen pen(toQColor(stroke), viewWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        if (isFreeDraw)
+            applyFreeDrawStrokeStyle(pen, strokeStyle);
+        else
+            applyArrowStrokeStyle(pen, strokeStyle);
+        if (strokeStyle != SNOW_STROKE_STYLE_SOLID) {
+            const auto ends = snow_canvas_render_geometry::shaftEnds(
+                item.arrowhead_primitives, item.arrowhead_primitive_count);
+            if (ends.startTrim != 0)
+                ends.applyDashOffset(pen, strokeWidth);
+        }
+        if (roundCaps)
+            pen.setCapStyle(Qt::RoundCap);
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(path);
+        painter.restore();
     }
-
-    drawArrowPath(painter, viewPoints, pathOverride, projection, arrowheadPrimitives,
-                  arrowheadPrimitiveCount, arrowType, startHead, endHead, strokeStyle, isFreeDraw,
-                  roundCaps, toQColor(stroke), strokeWidth * projection.view.cameraZoom,
-                  projection.view.cameraZoom, arrowRatio, projection.background);
+    drawArrowheadPrimitives(painter, projection, item.arrowhead_primitives,
+                            item.arrowhead_primitive_count, strokeStyle, toQColor(stroke),
+                            viewWidth);
 }
 
 template <typename Item>
@@ -856,15 +735,6 @@ void drawRectItem(QPainter& painter, const SceneDisplayInfo& displayInfo,
     painter.restore();
 }
 
-QPainterPath projectedArrowPath(const ArrowRenderProjection& projection,
-                                const SnowSceneDisplayItem& item) {
-    if (item.arrow_path_commands == nullptr || item.arrow_path_command_count == 0) {
-        return {};
-    }
-    return arrowPathFromCommands(projection.view, item.arrow_path_commands,
-                                 item.arrow_path_command_count);
-}
-
 QTransform canvasToViewTransform(const snow_canvas_render_geometry::ViewProjection& view) {
     QTransform transform;
     transform.translate(view.surfaceWidth * 0.5, view.surfaceHeight * 0.5);
@@ -927,9 +797,9 @@ QRectF viewRectToCanvas(const snow_canvas_render_geometry::ViewProjection& view,
 }
 
 void drawOwnedPathChunks(QPainter& painter, const ArrowRenderProjection& projection,
-                         const SnowCanvasSceneItem& item, const void* cacheNamespace) {
+                         const SnowCanvasSceneItem& item, const QColor& stroke,
+                         const void* cacheNamespace) {
     const double strokeWidth = item.stroke_width;
-    const QColor stroke = toQColor(item.stroke);
     if (item.pathChunks().empty()) {
         return;
     }
@@ -979,9 +849,11 @@ void drawOwnedPathChunks(QPainter& painter, const ArrowRenderProjection& project
         if (!dashed) {
             painter.setPen(pen);
         }
+        const auto ends = snow_canvas_render_geometry::shaftEnds(item.arrowhead_primitives,
+                                                                 item.arrowhead_primitive_count);
         const auto drawChunk = [&](const SnowCanvasSceneItem::PathChunk& chunk) {
             if (dashed) {
-                pen.setDashOffset(-chunk.cumulativeStartLength / strokeWidth);
+                ends.applyDashOffset(pen, strokeWidth, chunk.cumulativeStartLength);
                 painter.setPen(pen);
             }
             painter.drawPath(chunk.canvasPath);
@@ -1008,6 +880,109 @@ void drawOwnedPathChunks(QPainter& painter, const ArrowRenderProjection& project
         }
     }
     painter.restore();
+}
+
+void drawNativeArrow(QPainter& painter, const ArrowRenderProjection& projection,
+                     const SnowCanvasSceneItem& item, SnowColorRgba8 stroke,
+                     const void* cacheNamespace) {
+    if (!item.pathChunks().empty() && item.arrow_shaft_type != SNOW_ARROW_SHAFT_TYPE_TAPERED) {
+        drawOwnedPathChunks(painter, projection, item, toQColor(stroke), cacheNamespace);
+        const double viewStrokeWidth = item.stroke_width * projection.view.cameraZoom;
+        if (item.arrowhead_primitive_count > 0) {
+            drawArrowheadPrimitives(painter, projection, item.arrowhead_primitives,
+                                    item.arrowhead_primitive_count, item.arrow_stroke_style,
+                                    toQColor(stroke), viewStrokeWidth);
+        }
+    } else {
+        const auto rustPath = snow_canvas_render_geometry::arrowPath(projection.view, item);
+        const bool fallbackClosed =
+            item.arrow_point_count >= 3 && item.arrow_points != nullptr &&
+            item.arrow_points[0].x == item.arrow_points[item.arrow_point_count - 1].x &&
+            item.arrow_points[0].y == item.arrow_points[item.arrow_point_count - 1].y;
+        if (fallbackClosed && snow_canvas_fill_render::hasVisibleFill(item.fill, item.fill_style) &&
+            !rustPath.isEmpty()) {
+            QPainterPath fillPath = rustPath;
+            fillPath.closeSubpath();
+            snow_canvas_fill_render::drawStyledFill(painter, fillPath, item.fill, item.fill_style,
+                                                    item.stroke_width * projection.view.cameraZoom);
+        }
+        drawArrowDisplayItem(painter, projection, item, rustPath, stroke, item.is_free_draw != 0,
+                             item.blend_mode == SNOW_BLEND_MODE_MULTIPLY);
+    }
+}
+
+// Qt can restart a dash pattern when clipping away an earlier segment. Use
+// one raster surface for the entire arrow or stroke the path once as vector
+// coverage. Make that choice independently of opacity and the damage region.
+bool drawPatternedArrow(QPainter& painter, const ArrowRenderProjection& projection,
+                        const SnowCanvasSceneItem& item) {
+    const auto toDevice = painter.deviceTransform();
+    const QRectF bounds =
+        toDevice.mapRect(snow_canvas_render_geometry::arrowInkBounds(projection.view, item))
+            .adjusted(-2, -2, 2, 2);
+    // Allow for rounding the origin down without changing modes on a fractional pan.
+    const double width = std::ceil(bounds.width()) + 1;
+    const double height = std::ceil(bounds.height()) + 1;
+    constexpr int maxPixels = 1024 * 1024;
+    if (!(width > 0 && height > 0 && width * height <= maxPixels))
+        return false;
+    // A cropped paint device can restart the native pen even for opaque ink.
+    const auto* device = painter.device();
+    if (item.stroke.a == 255 && painter.opacity() == 1.0 && device &&
+        QRectF(0, 0, device->width(), device->height()).contains(bounds)) {
+        drawNativeArrow(painter, projection, item, item.stroke, nullptr);
+        return true;
+    }
+
+    bool invertible = false;
+    const auto fromDevice = toDevice.inverted(&invertible);
+    if (!invertible)
+        return false;
+    const QPointF origin(std::floor(bounds.left()), std::floor(bounds.top()));
+    QImage layer(static_cast<int>(width), static_cast<int>(height),
+                 QImage::Format_ARGB32_Premultiplied);
+    if (layer.isNull())
+        return false;
+    layer.fill(Qt::transparent);
+    QPainter ink(&layer);
+    ink.setRenderHints(painter.renderHints());
+    ink.setWorldTransform(toDevice * QTransform::fromTranslate(-origin.x(), -origin.y()));
+    auto stroke = item.stroke;
+    stroke.a = 255;
+    drawNativeArrow(ink, projection, item, stroke, nullptr);
+    ink.end();
+
+    painter.save();
+    painter.setWorldTransform(fromDevice, true);
+    painter.setOpacity(painter.opacity() * item.stroke.a / 255.0);
+    painter.drawImage(origin, layer);
+    painter.restore();
+    return true;
+}
+
+enum class ArrowPaintMode { Native, Coverage, Patterned };
+
+template <typename Item>
+ArrowPaintMode arrowPaintMode(const Item& item, double opacity = 1.0, bool multipleChunks = false) {
+    if (item.stroke_rendering_style != SNOW_STROKE_RENDERING_STYLE_ARCHITECT)
+        return ArrowPaintMode::Coverage;
+    const auto ends = snow_canvas_render_geometry::shaftEnds(item.arrowhead_primitives,
+                                                             item.arrowhead_primitive_count);
+    if (ends.flatStart || ends.flatEnd)
+        return ArrowPaintMode::Coverage;
+    if (!ends.filled)
+        return ArrowPaintMode::Native;
+    // Coverage masks hollow decorations out of the shaft before adding filled
+    // contours. Keep that paint order independent of opacity and endpoint order.
+    if (ends.hasOtherHeads)
+        return ArrowPaintMode::Coverage;
+    if (item.arrow_stroke_style != SNOW_STROKE_STYLE_SOLID)
+        return ArrowPaintMode::Patterned;
+    // A single winding fill is cheap to cache for short, solid arrows. On
+    // longer paths keep native per-chunk culling when coverage can overlap.
+    if (item.stroke.a < 255 || opacity < 1.0 || !multipleChunks)
+        return ArrowPaintMode::Coverage;
+    return ArrowPaintMode::Native;
 }
 
 void drawArrowItem(QPainter& painter, const SceneDisplayInfo& displayInfo,
@@ -1047,50 +1022,20 @@ void drawArrowItem(QPainter& painter, const SceneDisplayInfo& displayInfo,
     }
     if (hasOutline && item.is_free_draw == 0)
         drawArrowOutline(painter, projection.view, item);
-    if (item.stroke_rendering_style != SNOW_STROKE_RENDERING_STYLE_ARCHITECT &&
-        item.is_free_draw == 0) {
+    const auto mode = item.is_free_draw
+                          ? ArrowPaintMode::Native
+                          : arrowPaintMode(item, painter.opacity(), item.pathChunks().size() > 1);
+    switch (mode) {
+    case ArrowPaintMode::Native:
+        drawNativeArrow(painter, projection, item, item.stroke, cacheNamespace);
+        break;
+    case ArrowPaintMode::Patterned:
+        if (drawPatternedArrow(painter, projection, item))
+            break;
+        [[fallthrough]];
+    case ArrowPaintMode::Coverage:
         drawStrokeRenderingGeometry(painter, projection.view, item, projection.background);
-    } else if (!item.pathChunks().empty() &&
-               item.arrow_shaft_type != SNOW_ARROW_SHAFT_TYPE_TAPERED) {
-        drawOwnedPathChunks(painter, projection, item, cacheNamespace);
-        const double viewStrokeWidth = item.stroke_width * projection.view.cameraZoom;
-        if (item.arrowhead_primitive_count > 0) {
-            drawArrowheadPrimitives(painter, projection, item.arrowhead_primitives,
-                                    item.arrowhead_primitive_count, item.arrow_stroke_style,
-                                    toQColor(item.stroke), viewStrokeWidth);
-        } else if (item.arrow_start_head != SNOW_ARROWHEAD_NONE ||
-                   item.arrow_end_head != SNOW_ARROWHEAD_NONE) {
-            const QVector<QPointF> viewPoints =
-                arrowPointsToView(projection.view, item.arrow_points, item.arrow_point_count);
-            if (viewPoints.size() >= 2) {
-                drawArrowhead(painter, viewPoints, item.arrow_type, true, item.arrow_start_head,
-                              item.arrow_stroke_style, viewStrokeWidth, projection.view.cameraZoom,
-                              item.arrow_ratio, toQColor(item.stroke), projection.background);
-                drawArrowhead(painter, viewPoints, item.arrow_type, false, item.arrow_end_head,
-                              item.arrow_stroke_style, viewStrokeWidth, projection.view.cameraZoom,
-                              item.arrow_ratio, toQColor(item.stroke), projection.background);
-            }
-        }
-    } else {
-        QPainterPath rustPath = projectedArrowPath(projection, item);
-        const bool fallbackClosed =
-            item.arrow_point_count >= 3 && item.arrow_points != nullptr &&
-            item.arrow_points[0].x == item.arrow_points[item.arrow_point_count - 1].x &&
-            item.arrow_points[0].y == item.arrow_points[item.arrow_point_count - 1].y;
-        if (fallbackClosed && snow_canvas_fill_render::hasVisibleFill(item.fill, item.fill_style) &&
-            !rustPath.isEmpty()) {
-            QPainterPath fillPath = rustPath;
-            fillPath.closeSubpath();
-            snow_canvas_fill_render::drawStyledFill(painter, fillPath, item.fill, item.fill_style,
-                                                    item.stroke_width * projection.view.cameraZoom);
-        }
-        drawArrowDisplayItem(painter, projection, item.arrow_points, item.arrow_point_count,
-                             item.arrow_type, item.arrow_shaft_type, item.arrow_ratio,
-                             item.arrow_start_head, item.arrow_end_head, item.arrow_stroke_style,
-                             item.is_free_draw != 0, item.blend_mode == SNOW_BLEND_MODE_MULTIPLY,
-                             item.stroke, item.stroke_width,
-                             rustPath.isEmpty() ? nullptr : &rustPath, item.arrowhead_primitives,
-                             item.arrowhead_primitive_count);
+        break;
     }
     painter.restore();
 }
@@ -1539,30 +1484,23 @@ void drawOverlayRectItem(QPainter& painter, const OverlayDisplayInfo& displayInf
 
 void drawFocusConnectionItem(QPainter& painter, const OverlayDisplayInfo& displayInfo,
                              const SnowOverlayDisplayItem& item) {
-    if (item.arrow_outline_width > 0.0 && item.arrow_outline_color.a != 0) {
-        const SnowCanvasOverlayItem retained(item);
-        drawArrowOutline(painter, focusConnectionProjection(displayInfo).view, retained);
-    }
-    if (item.stroke_rendering_style != SNOW_STROKE_RENDERING_STYLE_ARCHITECT) {
-        const SnowCanvasOverlayItem retained(item);
-        const auto projection = focusConnectionProjection(displayInfo);
-        drawStrokeRenderingGeometry(painter, projection.view, retained, projection.background);
-        return;
-    }
     const ArrowRenderProjection projection = focusConnectionProjection(displayInfo);
-    QPainterPath rustPath = arrowPathFromCommands(projection.view, item.arrow_path_commands,
-                                                  item.arrow_path_command_count);
-    drawArrowDisplayItem(painter, projection, item.arrow_points, item.arrow_point_count,
-                         item.arrow_type, item.arrow_shaft_type, item.arrow_ratio,
-                         item.arrow_start_head, item.arrow_end_head, item.arrow_stroke_style, false,
-                         false, item.stroke, item.stroke_width,
-                         rustPath.isEmpty() ? nullptr : &rustPath, item.arrowhead_primitives,
-                         item.arrowhead_primitive_count);
+    const bool useGeometry = arrowPaintMode(item) != ArrowPaintMode::Native;
+    if (useGeometry || (item.arrow_outline_width > 0.0 && item.arrow_outline_color.a != 0)) {
+        const SnowCanvasOverlayItem retained(item);
+        drawArrowOutline(painter, projection.view, retained);
+        if (useGeometry) {
+            drawStrokeRenderingGeometry(painter, projection.view, retained, projection.background);
+            return;
+        }
+    }
+    const auto path = snow_canvas_render_geometry::arrowPath(projection.view, item);
+    drawArrowDisplayItem(painter, projection, item, path, item.stroke);
 }
 
 void drawFocusConnectionItem(QPainter& painter, const OverlayDisplayInfo& displayInfo,
                              const SnowCanvasOverlayItem& item) {
-    if (item.stroke_rendering_style != SNOW_STROKE_RENDERING_STYLE_ARCHITECT) {
+    if (arrowPaintMode(item) != ArrowPaintMode::Native) {
         const auto projection = focusConnectionProjection(displayInfo);
         drawArrowOutline(painter, projection.view, item);
         drawStrokeRenderingGeometry(painter, projection.view, item, projection.background);
@@ -1579,14 +1517,7 @@ void drawPenFilterContourItem(QPainter& painter, const OverlayDisplayInfo& displ
         return;
     }
 
-    const QVector<QPointF> points =
-        arrowPointsToView(projection.view, item.arrow_points, item.arrow_point_count);
-    QPainterPath centerline = arrowPathFromCommands(projection.view, item.arrow_path_commands,
-                                                    item.arrow_path_command_count);
-    if (centerline.isEmpty()) {
-        centerline =
-            arrowPathForPoints(points, SNOW_ARROW_TYPE_STRAIGHT, projection.view.cameraZoom);
-    }
+    const auto centerline = snow_canvas_render_geometry::arrowPath(projection.view, item);
     if (centerline.isEmpty()) {
         return;
     }

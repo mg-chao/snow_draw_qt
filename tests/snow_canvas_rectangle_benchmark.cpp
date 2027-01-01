@@ -1,3 +1,4 @@
+#include "snow_canvas_arrow_fixture.h"
 #include "snow_canvas_display_item.h"
 #include "snow_canvas_render_geometry.h"
 #include "snow_canvas_renderer.h"
@@ -25,7 +26,7 @@ constexpr int kMeasuredIterations = 20;
 
 std::vector<SnowCanvasSceneItem> makeRectangles(int count, SnowFillStyle fillStyle) {
     std::vector<SnowCanvasSceneItem> items;
-    items.reserve(count);
+    items.reserve(static_cast<std::size_t>(count));
     const int columns = static_cast<int>(std::ceil(std::sqrt(count * 16.0 / 9.0)));
     const int rows = (count + columns - 1) / columns;
     const double cellWidth = static_cast<double>(kSurfaceWidth) / columns;
@@ -60,7 +61,8 @@ std::vector<SnowCanvasSceneItem> makeRectangles(int count, SnowFillStyle fillSty
 double percentile(std::vector<double> values, double fraction) {
     std::sort(values.begin(), values.end());
     const std::size_t index = std::min(
-        values.size() - 1, static_cast<std::size_t>(std::ceil(values.size() * fraction) - 1));
+        values.size() - 1,
+        static_cast<std::size_t>(std::ceil(static_cast<double>(values.size()) * fraction) - 1));
     return values[index];
 }
 
@@ -111,7 +113,7 @@ void benchmarkRender(int count, SnowFillStyle fillStyle, std::string_view name,
         QElapsedTimer timer;
         timer.start();
         renderOnce(image, items, displayInfo, region, candidates);
-        milliseconds.push_back(timer.nsecsElapsed() / 1'000'000.0);
+        milliseconds.push_back(static_cast<double>(timer.nsecsElapsed()) / 1'000'000.0);
     }
     std::cout << "render count=" << count << " fill=" << name
               << " region=" << (region.boundingRect().size() == image.size() ? "full" : "64x64")
@@ -129,7 +131,7 @@ void benchmarkMiddleReplacement() {
         items[items.size() / 2] = replacement;
     }
     std::cout << "patch count=10000 replacements=10000 total_ms="
-              << timer.nsecsElapsed() / 1'000'000.0 << '\n';
+              << static_cast<double>(timer.nsecsElapsed()) / 1'000'000.0 << '\n';
 }
 
 // The same fixtures can be linked against the pre-change renderer to verify
@@ -191,7 +193,7 @@ bool writeArchitectSnapshots(const QString& directory) {
                     source.stroke = {30, 50, 80, 190};
                     source.stroke_width = 3;
                     source.opacity = 0.7;
-                    if (!save(SnowCanvasSceneItem(source),
+                    if (!save(snow_canvas_test::resolvedArrow(source),
                               QStringLiteral("arrow-%1-%2-%3-")
                                   .arg(route)
                                   .arg(pattern)

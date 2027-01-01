@@ -58,6 +58,7 @@ struct Options {
     bool preserveVertices = true;
     bool ellipse = false;
     double ellipseAngle = 0;
+    snow_canvas_render_geometry::ShaftEnds ends{};
 };
 
 double excursion(const Options& options, double scale) {
@@ -253,6 +254,92 @@ template <typename Stroke> void configureShapeStroke(Stroke& stroke, SnowStrokeS
         stroke.setDashPattern(QVector<qreal>{0.01, 3.0});
 }
 
+// Add only the outward half of a round cap. A full disk can protrude past
+// the other end of a short dash. If the shoulder falls in the gap, stop the
+// arc at the shoulder and join its two sides with a straight chord.
+void addShaftCap(QPainterPath& ink, const QPainterPath& mark, bool start, double radius,
+                 double clearance) {
+    if (clearance <= 0)
+        return;
+    const QPointF center = start ? QPointF(mark.elementAt(0)) : mark.currentPosition();
+    const double angle = mark.angleAtPercent(start ? 0 : 1) + (start ? 180 : 0);
+    const QRectF circle(center - QPointF(radius, radius), QSizeF(2 * radius, 2 * radius));
+    ink.arcMoveTo(circle, angle + 90);
+    if (clearance >= radius) {
+        ink.arcTo(circle, angle + 90, -180);
+    } else {
+        const double cut = std::acos(clearance / radius) * 180 / kPi;
+        ink.arcTo(circle, angle + 90, cut - 90);
+        ink.arcTo(circle, angle - cut, cut - 90);
+    }
+    ink.closeSubpath();
+}
+
+// A pen's cap style applies to every dash. Isolate only the marks that meet a
+// flat shoulder, leaving Qt to stroke the intervening pattern with round caps.
+QPainterPath strokeWithFlatEnds(QPainterPath path, QPainterPathStroker& pattern,
+                                const snow_canvas_render_geometry::ShaftEnds& ends) {
+    const double width = pattern.width();
+    const double radius = width * 0.5;
+    QPainterPathStroker solid;
+    solid.setWidth(width);
+    solid.setJoinStyle(pattern.joinStyle());
+    solid.setCapStyle(Qt::FlatCap);
+    QPainterPath ink;
+    ink.setFillRule(Qt::WindingFill);
+    const auto terminal = [&](const QPainterPath& mark, double before, double after) {
+        if (mark.isEmpty())
+            return;
+        ink.addPath(solid.createStroke(mark));
+        addShaftCap(ink, mark, true, radius, ends.flatStart ? before : radius);
+        addShaftCap(ink, mark, false, radius, ends.flatEnd ? after : radius);
+    };
+    const auto dash = pattern.dashPattern();
+    if (dash.isEmpty()) {
+        terminal(path, 0, 0);
+        return ink;
+    }
+
+    // Arrow patterns consist of a single mark and gap, in pen widths.
+    Q_ASSERT(dash.size() == 2);
+    const double mark = dash[0] * width;
+    const double gap = dash[1] * width;
+    const double period = mark + gap;
+    path.setCachingEnabled(true);
+    const double length = path.length();
+    if (!(length > 0))
+        return ink;
+    // The phase is measured from the start of the current dash cycle. The
+    // first visible mark may have begun before the shaft was trimmed.
+    const double startPhase = std::fmod(pattern.dashOffset() * width, period);
+    const double endPhase = std::fmod(startPhase + length, period);
+    const double firstOrigin = startPhase < mark ? -startPhase : period - startPhase;
+    const double lastOrigin = length - endPhase;
+    const auto addMark = [&](double origin) {
+        const double from = std::max(0.0, origin);
+        const double to = std::min(length, origin + mark);
+        if (from < to)
+            terminal(path.trimmed(from / length, to / length), from, length - to);
+    };
+    // Split inside gaps so rounding at a dash boundary cannot add an extra cap.
+    double middleStart = 0, middleEnd = length;
+    if (ends.flatStart && firstOrigin < radius) {
+        addMark(firstOrigin);
+        middleStart = firstOrigin + mark + gap * 0.5;
+    }
+    // Both shoulders can fall on the same mark. Emit it just once.
+    if (ends.flatEnd && endPhase > 0 && endPhase < mark + radius &&
+        lastOrigin + mark > middleStart) {
+        addMark(lastOrigin);
+        middleEnd = lastOrigin - gap * 0.5;
+    }
+    if (middleStart < middleEnd) {
+        pattern.setDashOffset((startPhase + middleStart) / width);
+        ink.addPath(pattern.createStroke(path.trimmed(middleStart / length, middleEnd / length)));
+    }
+    return ink;
+}
+
 void addStroke(Cache& cache, const QPainterPath& source, const Options& options) {
     if (source.isEmpty() || !(options.width > 0) || !std::isfinite(options.width))
         return;
@@ -264,18 +351,23 @@ void addStroke(Cache& cache, const QPainterPath& source, const Options& options)
     } else {
         stroker.setCapStyle(Qt::RoundCap);
         if (options.pattern == SNOW_STROKE_STYLE_DASHED)
-            stroker.setDashPattern(QVector<qreal>{4.0, 2.0});
+            stroker.setDashPattern(Qt::DashLine);
         else if (options.pattern == SNOW_STROKE_STYLE_DOTTED)
-            stroker.setDashPattern(QVector<qreal>{1.0, 2.0});
+            stroker.setDashPattern(Qt::DotLine);
     }
+    if (options.pattern != SNOW_STROKE_STYLE_SOLID && options.ends.startTrim != 0)
+        options.ends.applyDashOffset(stroker, options.width);
     const int passes = options.pattern == SNOW_STROKE_STYLE_SOLID &&
                                options.style != SNOW_STROKE_RENDERING_STYLE_ARCHITECT
                            ? 2
                            : 1;
     for (int pass = 0; pass < passes; ++pass) {
-        const QPainterPath path = options.ellipse ? variedEllipse(source, options, pass)
-                                                  : variedPath(source, options, pass);
-        const QPainterPath coverage = stroker.createStroke(path);
+        const QPainterPath path = options.style == SNOW_STROKE_RENDERING_STYLE_ARCHITECT ? source
+                                  : options.ellipse ? variedEllipse(source, options, pass)
+                                                    : variedPath(source, options, pass);
+        const QPainterPath coverage = options.ends.flatStart || options.ends.flatEnd
+                                          ? strokeWithFlatEnds(path, stroker, options.ends)
+                                          : stroker.createStroke(path);
         if (cache.strokeCoverageOnly) {
             // Qt's stroker normalizes outer/inner winding. Appending those
             // contours gives union coverage in one fill without the costly
@@ -305,8 +397,7 @@ QPainterPath rectanglePath(double width, double height, const SnowCornerRadii& r
 
 template <typename Item>
 std::uint64_t geometryKey(const Item& item, bool rectangle, SnowStrokeStyle pattern,
-                          std::uint64_t revision, std::uint64_t pathRevision,
-                          SnowDisplayRectShape shape) {
+                          std::uint64_t revision, SnowDisplayRectShape shape) {
     std::uint64_t hash = append(0x8cb92baa9d28ab3bULL, item.stroke_rendering_seed);
     for (double value : {item.width, item.height, item.stroke_width, item.corner_radii.top_left,
                          item.corner_radii.top_right, item.corner_radii.bottom_right,
@@ -322,7 +413,6 @@ std::uint64_t geometryKey(const Item& item, bool rectangle, SnowStrokeStyle patt
                              item.arrow_outline_width})
             hash = appendDouble(hash, value);
         hash = append(hash, revision);
-        hash = append(hash, pathRevision);
         hash = append(hash, static_cast<std::uint64_t>(item.arrow_type));
         hash = append(hash, static_cast<std::uint64_t>(item.arrow_shaft_type));
         hash = append(hash, static_cast<std::uint64_t>(item.arrow_start_head));
@@ -331,21 +421,10 @@ std::uint64_t geometryKey(const Item& item, bool rectangle, SnowStrokeStyle patt
     return hash;
 }
 
-template <typename Item> QPainterPath arrowPath(const Item& item) {
-    const snow_canvas_render_geometry::ViewProjection identity{};
-    QPainterPath path = snow_canvas_render_geometry::arrowPathFromCommands(
-        identity, item.arrow_path_commands, item.arrow_path_command_count);
-    if (path.isEmpty()) {
-        const auto points = snow_canvas_render_geometry::arrowPointsToView(
-            identity, item.arrow_points, item.arrow_point_count);
-        path = snow_canvas_render_geometry::arrowPathForPoints(points, item.arrow_type, 1);
-    }
-    return path;
-}
-
 void addHead(Cache& cache, const SnowArrowheadPrimitive& primitive, const QTransform& toLocal,
              Options options) {
     QPainterPath path;
+    options.ends = {};
     if (primitive.kind == SNOW_ARROWHEAD_PRIMITIVE_CIRCLE) {
         if (!(primitive.diameter > 0))
             return;
@@ -383,6 +462,8 @@ void addHead(Cache& cache, const SnowArrowheadPrimitive& primitive, const QTrans
         } else {
             mergeCoverage(cache.ink, path);
             cache.strokeCoverageOnly = false;
+            if (snow_canvas_render_geometry::isFillOnlyPolygon(primitive))
+                return;
         }
     }
     addStroke(cache, path, options);
@@ -449,106 +530,14 @@ QPainterPath variedRibbon(const QPainterPath& source, const Options& options, co
     return result;
 }
 
-template <typename Item>
-void addFallbackHead(Cache& cache, const Item& item, const QTransform& toLocal, bool atStart,
-                     Options options) {
-    const SnowArrowhead head = atStart ? item.arrow_start_head : item.arrow_end_head;
-    if (head == SNOW_ARROWHEAD_NONE)
-        return;
-    const snow_canvas_render_geometry::ViewProjection identity{};
-    const auto points = snow_canvas_render_geometry::arrowPointsToView(identity, item.arrow_points,
-                                                                       item.arrow_point_count);
-    QPointF endpoint;
-    QPointF previous;
-    QPointF direction;
-    double length = 0;
-    if (!snow_canvas_render_geometry::arrowEndpointGeometry(
-            points, item.arrow_type, atStart, &endpoint, &previous, &direction, &length))
-        return;
-    const QPointF localDirection = toLocal.map(direction) - toLocal.map(QPointF());
-    options.ellipseAngle = std::atan2(localDirection.y(), localDirection.x());
-    const double size = std::min(snow_canvas_render_geometry::arrowheadSize(head) *
-                                     snowCanvasNormalizeArrowRatio(item.arrow_ratio),
-                                 length * 0.5);
-    const QPointF base = endpoint - direction * size;
-    const double angle = snow_canvas_render_geometry::arrowheadAngleDegrees(head) * kPi / 180;
-    const QPointF a = snow_canvas_render_geometry::rotatePoint(base, endpoint, -angle);
-    const QPointF b = snow_canvas_render_geometry::rotatePoint(base, endpoint, angle);
-    SnowArrowheadPrimitive primitive{};
-    primitive.kind = SNOW_ARROWHEAD_PRIMITIVE_POLYGON;
-    primitive.fill_mode = SNOW_ARROWHEAD_FILL_STROKE;
-    primitive.dash_mode = item.arrow_stroke_style == SNOW_STROKE_STYLE_DOTTED
-                              ? SNOW_ARROWHEAD_DASH_DOTTED_CAP
-                              : SNOW_ARROWHEAD_DASH_SOLID;
-    primitive.roughness_cap = 1;
-    const auto setPoints = [&](std::initializer_list<QPointF> vertices) {
-        primitive.point_count = 0;
-        for (const auto& p : vertices)
-            primitive.points[primitive.point_count++] = SnowArrowPoint{p.x(), p.y()};
-    };
-    switch (head) {
-    case SNOW_ARROWHEAD_CIRCLE_OUTLINE:
-        primitive.fill_mode = SNOW_ARROWHEAD_FILL_BACKGROUND;
-        [[fallthrough]];
-    case SNOW_ARROWHEAD_DOT:
-    case SNOW_ARROWHEAD_CIRCLE:
-        primitive.kind = SNOW_ARROWHEAD_PRIMITIVE_CIRCLE;
-        primitive.center = {endpoint.x(), endpoint.y()};
-        primitive.diameter = size;
-        primitive.roughness_cap = 0.5;
-        primitive.dash_mode = SNOW_ARROWHEAD_DASH_SOLID;
-        break;
-    case SNOW_ARROWHEAD_TRIANGLE_OUTLINE:
-        primitive.fill_mode = SNOW_ARROWHEAD_FILL_BACKGROUND;
-        [[fallthrough]];
-    case SNOW_ARROWHEAD_TRIANGLE:
-    case SNOW_ARROWHEAD_INVERTED_TRIANGLE:
-        setPoints({endpoint, a, b, endpoint});
-        primitive.dash_mode = SNOW_ARROWHEAD_DASH_SOLID;
-        break;
-    case SNOW_ARROWHEAD_INDENTED_TRIANGLE:
-        setPoints({endpoint, a, (a + b) * 0.375 + endpoint * 0.25, b, endpoint});
-        primitive.dash_mode = SNOW_ARROWHEAD_DASH_SOLID;
-        break;
-    case SNOW_ARROWHEAD_DIAMOND_OUTLINE:
-        primitive.fill_mode = SNOW_ARROWHEAD_FILL_BACKGROUND;
-        [[fallthrough]];
-    case SNOW_ARROWHEAD_DIAMOND:
-    case SNOW_ARROWHEAD_SQUARE:
-        setPoints({endpoint, a, endpoint - direction * (size * 2), b, endpoint});
-        primitive.dash_mode = SNOW_ARROWHEAD_DASH_SOLID;
-        break;
-    case SNOW_ARROWHEAD_BAR:
-    case SNOW_ARROWHEAD_CROWFOOT_ONE:
-        primitive.kind = SNOW_ARROWHEAD_PRIMITIVE_LINE;
-        setPoints({a, b});
-        break;
-    default:
-        primitive.kind = SNOW_ARROWHEAD_PRIMITIVE_LINE;
-        if (head == SNOW_ARROWHEAD_CROWFOOT_MANY || head == SNOW_ARROWHEAD_CROWFOOT_ONE_OR_MANY) {
-            setPoints({snow_canvas_render_geometry::rotatePoint(endpoint, base, -angle), base});
-            addHead(cache, primitive, toLocal, options);
-            setPoints({snow_canvas_render_geometry::rotatePoint(endpoint, base, angle), base});
-            if (head == SNOW_ARROWHEAD_CROWFOOT_ONE_OR_MANY) {
-                addHead(cache, primitive, toLocal, options);
-                setPoints({a, b});
-            }
-        } else {
-            setPoints({a, endpoint});
-            addHead(cache, primitive, toLocal, options);
-            setPoints({b, endpoint});
-        }
-        break;
-    }
-    addHead(cache, primitive, toLocal, options);
-}
-
 template <typename Item> void buildArrow(Cache& cache, const Item& item, QPainterPath path) {
     const QTransform toLocal =
         localToCanvas(item.center_x, item.center_y, item.rotation).inverted();
     path = toLocal.map(path);
     Options options{item.stroke_rendering_style, item.arrow_stroke_style,
                     item.stroke_rendering_seed, item.stroke_width};
+    options.ends = snow_canvas_render_geometry::shaftEnds(item.arrowhead_primitives,
+                                                          item.arrowhead_primitive_count);
     const bool tapered = item.arrow_shaft_type == SNOW_ARROW_SHAFT_TYPE_TAPERED;
     if (tapered) {
         QPointF first;
@@ -607,38 +596,72 @@ template <typename Item> void buildArrow(Cache& cache, const Item& item, QPainte
     }
     const auto count =
         std::min<std::uint32_t>(item.arrowhead_primitive_count, SNOW_ARROWHEAD_PRIMITIVE_CAPACITY);
-    for (std::uint32_t i = 0; item.arrowhead_primitives != nullptr && i < count; ++i) {
+    if (!item.arrowhead_primitives || !count)
+        return;
+    // Finish stroked decorations before adding filled contours. This makes the
+    // result independent of whether a filled head is at the start or the end.
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto& head = item.arrowhead_primitives[i];
+        if (head.kind == SNOW_ARROWHEAD_PRIMITIVE_CONTOUR)
+            continue;
         options.seed = item.stroke_rendering_seed ^ (0x517cc1b7U * (i + 1));
-        if (item.arrowhead_primitives[i].kind == SNOW_ARROWHEAD_PRIMITIVE_CIRCLE &&
-            item.arrow_points != nullptr && item.arrow_point_count >= 2) {
-            const snow_canvas_render_geometry::ViewProjection identity{};
-            const auto points = snow_canvas_render_geometry::arrowPointsToView(
-                identity, item.arrow_points, item.arrow_point_count);
-            const auto center = item.arrowhead_primitives[i].center;
-            const QPointF headCenter(center.x, center.y);
-            QPointF endpoint;
-            QPointF previous;
-            QPointF direction;
-            double length = 0;
-            const bool atStart = QLineF(headCenter, points.front()).length() <
-                                 QLineF(headCenter, points.back()).length();
-            if (snow_canvas_render_geometry::arrowEndpointGeometry(
-                    points, item.arrow_type, atStart, &endpoint, &previous, &direction, &length)) {
-                const QPointF localDirection = toLocal.map(direction) - toLocal.map(QPointF());
-                options.ellipseAngle = std::atan2(localDirection.y(), localDirection.x());
-            }
+        if (head.kind == SNOW_ARROWHEAD_PRIMITIVE_CIRCLE && !path.isEmpty()) {
+            const auto center = toLocal.map(QPointF(head.center.x, head.center.y));
+            const bool atStart = QLineF(center, QPointF(path.elementAt(0))).length() <
+                                 QLineF(center, path.currentPosition()).length();
+            // Only the seeded texture needs orientation. Use the actual local
+            // shaft tangent, including the engine's fitted control points.
+            options.ellipseAngle =
+                (atStart ? kPi : 0.0) - path.angleAtPercent(atStart ? 0 : 1) * kPi / 180.0;
         }
-        addHead(cache, item.arrowhead_primitives[i], toLocal, options);
+        addHead(cache, head, toLocal, options);
     }
-    if (count == 0 && !tapered) {
-        options.seed = item.stroke_rendering_seed ^ 0x517cc1b7U;
-        addFallbackHead(cache, item, toLocal, true, options);
-        options.seed ^= 0x7f4a7c15U;
-        addFallbackHead(cache, item, toLocal, false, options);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto& head = item.arrowhead_primitives[i];
+        if (head.kind != SNOW_ARROWHEAD_PRIMITIVE_CONTOUR)
+            continue;
+        const auto contour = toLocal.map(snow_canvas_render_geometry::arrowheadContour({}, head));
+        if (head.outline_only) {
+            options.ends = {};
+            options.pattern = SNOW_STROKE_STYLE_SOLID;
+            addStroke(cache, contour, options);
+            continue;
+        }
+        // Only an independent outline needs the exterior boundary. Keep that
+        // silhouette separate so toggling an outline never flattens the ink.
+        if (item.arrow_outline_width > 0) {
+            if (cache.arrowOutline.isEmpty())
+                cache.arrowOutline = cache.ink;
+            mergeCoverage(cache.arrowOutline, contour);
+        }
+        // Engine contours and the Qt stroker have the same outer winding.
+        cache.ink.addPath(contour);
+        cache.ink.setFillRule(Qt::WindingFill);
     }
 }
 
-void buildPathGeometry(Cache& cache, const SnowCanvasSceneItem& item, QPainterPath path) {
+QPainterPath sceneArrowPath(const SnowCanvasSceneItem& item) {
+    if (item.kind == SNOW_SCENE_DISPLAY_ITEM_SPEECH_BUBBLE && !item.aggregateClosedPath().isEmpty())
+        return item.aggregateClosedPath();
+    if (item.pathChunks().empty())
+        return snow_canvas_render_geometry::arrowPath({}, item);
+    QPainterPath path;
+    for (const auto& chunk : item.pathChunks()) {
+        const auto& part = chunk.canvasPath;
+        if (part.isEmpty())
+            continue;
+        const auto first = part.elementAt(0);
+        if (!path.isEmpty() &&
+            QLineF(path.currentPosition(), QPointF(first.x, first.y)).length() < 1e-8)
+            path.connectPath(part);
+        else
+            path.addPath(part);
+    }
+    return path;
+}
+
+void buildPathGeometry(Cache& cache, const SnowCanvasSceneItem& item) {
+    auto path = sceneArrowPath(item);
     if (item.kind != SNOW_SCENE_DISPLAY_ITEM_SPEECH_BUBBLE) {
         buildArrow(cache, item, path);
         return;
@@ -653,16 +676,15 @@ void buildPathGeometry(Cache& cache, const SnowCanvasSceneItem& item, QPainterPa
     addStroke(cache, cache.originalFill, options);
 }
 
-void buildPathGeometry(Cache& cache, const SnowCanvasOverlayItem& item, QPainterPath path) {
-    buildArrow(cache, item, path);
+void buildPathGeometry(Cache& cache, const SnowCanvasOverlayItem& item) {
+    buildArrow(cache, item, snow_canvas_render_geometry::arrowPath({}, item));
 }
 
 template <typename Item>
 const Cache& prepare(const Item& item, bool rectangle, SnowStrokeStyle pattern,
-                     SnowDisplayRectShape shape, std::uint64_t pathRevision,
-                     QPainterPath (*buildPath)(const Item&)) {
-    const auto key = geometryKey(item, rectangle, pattern, item.strokeRenderingGeometryRevision(),
-                                 pathRevision, shape);
+                     SnowDisplayRectShape shape) {
+    const auto key =
+        geometryKey(item, rectangle, pattern, item.strokeRenderingGeometryRevision(), shape);
     const Cache* existing = item.strokeRenderingCacheIfPresent();
     if (existing != nullptr && existing->valid && existing->key == key) {
         ++diagnostics.cacheHits;
@@ -688,14 +710,15 @@ const Cache& prepare(const Item& item, bool rectangle, SnowStrokeStyle pattern,
             item.stroke_rendering_style != SNOW_STROKE_RENDERING_STYLE_CARTOONIST;
         addStroke(cache, cache.originalFill, options);
     } else {
-        buildPathGeometry(cache, item, buildPath(item));
+        buildPathGeometry(cache, item);
     }
     if (!rectangle && item.arrow_outline_width > 0.0 && !cache.ink.isEmpty()) {
         QPainterPathStroker stroker;
         stroker.setWidth(item.arrow_outline_width);
         stroker.setCapStyle(Qt::RoundCap);
         stroker.setJoinStyle(Qt::RoundJoin);
-        cache.arrowOutline = stroker.createStroke(cache.ink);
+        cache.arrowOutline =
+            stroker.createStroke(cache.arrowOutline.isEmpty() ? cache.ink : cache.arrowOutline);
     }
     for (const QPainterPath* path :
          {&cache.originalFill, &cache.backgroundHeads, &cache.ink, &cache.arrowOutline}) {
@@ -705,26 +728,6 @@ const Cache& prepare(const Item& item, bool rectangle, SnowStrokeStyle pattern,
                                     : cache.paintBounds.united(path->boundingRect());
     }
     return cache;
-}
-
-QPainterPath sceneArrowPath(const SnowCanvasSceneItem& item) {
-    if (item.kind == SNOW_SCENE_DISPLAY_ITEM_SPEECH_BUBBLE && !item.aggregateClosedPath().isEmpty())
-        return item.aggregateClosedPath();
-    if (item.pathChunks().empty())
-        return arrowPath(item);
-    QPainterPath path;
-    for (const auto& chunk : item.pathChunks()) {
-        const auto& part = chunk.canvasPath;
-        if (part.isEmpty())
-            continue;
-        const auto first = part.elementAt(0);
-        if (!path.isEmpty() &&
-            QLineF(path.currentPosition(), QPointF(first.x, first.y)).length() < 1e-8)
-            path.connectPath(part);
-        else
-            path.addPath(part);
-    }
-    return path;
 }
 
 } // namespace
@@ -755,12 +758,12 @@ const Cache& geometry(const SnowCanvasSceneItem& item) {
     const auto pattern = rectangle || item.kind == SNOW_SCENE_DISPLAY_ITEM_SPEECH_BUBBLE
                              ? item.stroke_style
                              : item.arrow_stroke_style;
-    return prepare(item, rectangle, pattern, shape, 0, sceneArrowPath);
+    return prepare(item, rectangle, pattern, shape);
 }
 
 const Cache& geometry(const SnowCanvasOverlayItem& item) {
     return prepare(item, item.kind == SNOW_OVERLAY_DISPLAY_ITEM_DRAW_RECT, item.arrow_stroke_style,
-                   SNOW_DISPLAY_RECT_SHAPE_RECTANGLE, 0, arrowPath<SnowCanvasOverlayItem>);
+                   SNOW_DISPLAY_RECT_SHAPE_RECTANGLE);
 }
 
 const Cache* cachedGeometry(const SnowCanvasSceneItem& item) {
@@ -777,7 +780,7 @@ const Cache* cachedGeometry(const SnowCanvasSceneItem& item) {
                              ? item.stroke_style
                              : item.arrow_stroke_style;
     const auto key =
-        geometryKey(item, rectangle, pattern, item.strokeRenderingGeometryRevision(), 0, shape);
+        geometryKey(item, rectangle, pattern, item.strokeRenderingGeometryRevision(), shape);
     return cache->key == key ? cache : nullptr;
 }
 
@@ -787,7 +790,7 @@ const Cache* cachedGeometry(const SnowCanvasOverlayItem& item) {
         return nullptr;
     const auto key =
         geometryKey(item, item.kind == SNOW_OVERLAY_DISPLAY_ITEM_DRAW_RECT, item.arrow_stroke_style,
-                    item.strokeRenderingGeometryRevision(), 0, SNOW_DISPLAY_RECT_SHAPE_RECTANGLE);
+                    item.strokeRenderingGeometryRevision(), SNOW_DISPLAY_RECT_SHAPE_RECTANGLE);
     return cache->key == key ? cache : nullptr;
 }
 

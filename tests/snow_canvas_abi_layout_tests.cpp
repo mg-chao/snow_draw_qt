@@ -31,6 +31,9 @@ static_assert(sizeof(SnowOverlayDisplayItem) == 328);
 static_assert(alignof(SnowOverlayDisplayItem) == 8);
 static_assert(offsetof(SnowOverlayDisplayItem, arrow_outline_color) == 312);
 static_assert(offsetof(SnowOverlayDisplayItem, arrow_outline_width) == 320);
+static_assert(sizeof(SnowArrowheadPrimitive) == 384);
+static_assert(offsetof(SnowArrowheadPrimitive, corners) == 176);
+static_assert(offsetof(SnowArrowheadPrimitive, shaft_trim) == 368);
 
 static_assert(sizeof(SnowTextStyle) == 232);
 static_assert(alignof(SnowTextStyle) == 8);

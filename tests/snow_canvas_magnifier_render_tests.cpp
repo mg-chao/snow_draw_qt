@@ -1,3 +1,4 @@
+#include "snow_canvas_arrow_fixture.h"
 #include "snow_canvas_display_cache.h"
 #include "snow_canvas_export.h"
 #include "snow_canvas_ffi_handles.h"
@@ -1156,6 +1157,7 @@ void leaderRenderingUsesEveryArrowheadAndSceneBounds() {
           SNOW_ARROWHEAD_CROWFOOT_ONE, SNOW_ARROWHEAD_CROWFOOT_MANY,
           SNOW_ARROWHEAD_CROWFOOT_ONE_OR_MANY, SNOW_ARROWHEAD_INDENTED_TRIANGLE}) {
         lens.arrow_end_head = head;
+        lens = snow_canvas_test::resolvedArrow(lens);
         const QImage output = render({lens}, {});
         require(pixel(output, 70, 70).alpha() != 0,
                 "each arrowhead must keep one straight magnifier leader");

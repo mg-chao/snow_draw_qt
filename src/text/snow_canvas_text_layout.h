@@ -115,6 +115,8 @@ GraphemeMetrics measureGraphemeMetrics(const QString& text, const QFont& baseFon
 DocumentLayout createDocumentLayout(const SnowSceneDisplayItem& item, const QFont& baseFont,
                                     double zoom, const QString& text, bool substituteEmptyText,
                                     RetainedDocument* retained = nullptr);
+// Map center-relative offsets in the label's layout axes to the axes of its destination.
+QTransform itemTransform(const SnowSceneDisplayItem& item, const QPointF& center);
 QTransform documentToViewTransform(const SnowSceneDisplayItem& item, const QPointF& centerView,
                                    const DocumentLayout& layout);
 void drawDocument(QPainter& painter, const DocumentLayout& layout,

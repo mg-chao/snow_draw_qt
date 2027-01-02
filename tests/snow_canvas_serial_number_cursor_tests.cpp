@@ -249,6 +249,26 @@ void widgetRefreshAndCacheLifecycle() {
     require(canvas.cursor().shape() == Qt::BitmapCursor, "reset must rebuild a native preview");
 }
 
+void cursorStaysUprightOnTiltedCanvas() {
+    SnowCanvasRuntime runtime;
+    CountingCanvas canvas(runtime);
+    canvas.resize(800, 600);
+    canvas.show();
+    QApplication::processEvents();
+    require(canvas.setCanvasTool(SnowCanvasTool::SerialNumber), "activate serial number tool");
+    const auto upright = pixels(canvas.cursor());
+    require(!upright.isNull(), "capture native serial number cursor");
+    for (const auto degrees : {25.0, -45.0, 0.0}) {
+        canvas.setViewportRotation(degrees);
+        mouse(canvas, QEvent::MouseMove, {400, 300});
+        require(pixels(canvas.cursor()) == upright, "native cursor follows the projected badge");
+        require(canvas.setCanvasTool(SnowCanvasTool::Select) &&
+                    canvas.setCanvasTool(SnowCanvasTool::SerialNumber),
+                "rebuild cursor on rotated viewport");
+        require(pixels(canvas.cursor()) == upright, "new native cursor is upright before motion");
+    }
+}
+
 void controllerDpiAndSeedCaching() {
     Fixture fixture;
     auto item = fixture.preview();
@@ -311,6 +331,7 @@ int main(int argc, char** argv) {
 #endif
     cursorMatchesPlacedPixels();
     widgetRefreshAndCacheLifecycle();
+    cursorStaysUprightOnTiltedCanvas();
     controllerDpiAndSeedCaching();
     return 0;
 }

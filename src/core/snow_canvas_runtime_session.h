@@ -36,7 +36,6 @@ class RuntimeSession final {
     QByteArray serializeDocumentSnapshot() const;
     QByteArray documentCheckpoint() const;
     QByteArray documentFingerprint() const;
-    QByteArray serializeSelectedDrawTemplate() const;
     bool restoreDocumentSession(const QByteArray& payload);
     bool restoreRenderSnapshot(const SnowCanvasRenderSnapshot& snapshot);
     QFont renderFont() const;

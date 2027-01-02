@@ -29,6 +29,7 @@
 #include "snow_canvas_widget_runtime_binding.h"
 #include "snow_canvas_widget_selection_hit_testing.h"
 #include "snow_canvas_widget_text_interaction.h"
+#include "snow_canvas_view_projection.h"
 #include "snow_draw_qt/snow_canvas_custom_renderer.h"
 #include "snow_draw_qt/snow_canvas_runtime.h"
 #include "snow_draw_qt/snow_canvas_image.h"
@@ -324,7 +325,7 @@ qreal painterDevicePixelRatio(const QPainter& painter, const QWidget& widget) {
     return widget.devicePixelRatioF() > 0.0 ? widget.devicePixelRatioF() : 1.0;
 }
 
-QTransform canvasToViewTransform(const SceneDisplayInfo& sceneInfo) {
+QTransform canvasToSurfaceTransform(const SceneDisplayInfo& sceneInfo) {
     const qreal zoom = sceneInfo.camera_zoom > 0.0 ? sceneInfo.camera_zoom : 1.0;
     return QTransform(zoom, 0.0, 0.0, zoom,
                       sceneInfo.surface_width / 2.0 - sceneInfo.camera_center_x * zoom,
@@ -348,6 +349,15 @@ struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
     Impl(SnowCanvasWidget& widget, SnowCanvasRuntime& runtime)
         : widget(widget), runtimeBinding(runtime), cursorController(widget), inputHandler(widget),
           textInteraction(widget, cursorController, [this] { return renderFont(); }) {}
+
+    SnowCanvasViewProjection projection;
+    QRect surfaceRect() const {
+        return QRect(QPoint(), projection.degrees == 0 ? widget.size() : projection.size);
+    }
+    void projectViewport(qreal degrees, QSize size, bool emitSignals);
+    void updateSurface(const QRegion& region) {
+        widget.update(projection.damage(region));
+    }
 
     bool stepFontSize(int direction);
     bool applyStyleEdit(const SnowCanvasStyleEdit& edit, bool rememberDraftEdit);
@@ -525,8 +535,8 @@ struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
                                    const snow_canvas_damage::ImageFootprints& originals = {});
     SnowCanvasCustomRenderer* customRenderer() const;
     void setCustomRenderer(SnowCanvasCustomRenderer* renderer);
-    QTransform canvasToViewTransform() const;
-    QRect viewRectForCanvasRect(const QRectF& canvasRect, int paddingPx) const;
+    QTransform canvasToSurfaceTransform() const;
+    QRect surfaceRectForCanvasRect(const QRectF& canvasRect, int paddingPx) const;
 
     bool undo();
     bool redo();
@@ -534,6 +544,7 @@ struct SnowCanvasWidget::Impl : public snow_canvas_runtime::Client {
     bool deleteAllElements();
     bool clearDocument();
     bool duplicateSelected(const QPointF& offset);
+    QByteArray serializeSelectedDrawTemplate() const;
     bool insertDrawTemplate(const QByteArray& payload, const QPointF& center);
     bool reorderSelected(SnowCanvasSelectionOrder order);
     bool alignSelected(SnowCanvasSelectionAlignment alignment);
@@ -865,15 +876,15 @@ void SnowCanvasWidget::updateBackdrop(const QRectF& bounds) {
 void SnowCanvasWidget::Impl::updateBackdrop(const QRectF& bounds) {
     if (bounds.isEmpty())
         return;
-    const auto view = canvasToViewTransform();
+    const auto view = canvasToSurfaceTransform();
     const QRegion area(view.mapRect(bounds).adjusted(-2, -2, 2, 2).toAlignedRect());
     const auto dpr = widget.devicePixelRatioF();
     const auto& cache = displayState.displayCache();
     auto damage = snow_canvas_damage::backdropDamage(cache, dpr, area);
     damage += referenceScene.invalidateCanvasRegion(bounds, view);
-    damage &= widget.rect();
+    damage &= surfaceRect();
     snow_canvas_filter_tile_cache::invalidateRegion(&widget, damage, dpr);
-    widget.update(damage);
+    updateSurface(damage);
 }
 
 void SnowCanvasWidget::Impl::initializeWidget() {
@@ -927,7 +938,7 @@ void SnowCanvasWidget::Impl::initializeViewport() {
     displayState.resetRetainedState();
     runtimeBinding.registerClient(*this);
     runtimeBinding.initializeAttachment(displayState);
-    setSurfaceSizeAndSync(widget.size(), false);
+    projectViewport(projection.degrees, widget.size(), false);
     refreshSerialNumberToolbar();
 }
 
@@ -988,8 +999,9 @@ void SnowCanvasWidget::Impl::refreshSerialNumberToolbar() {
     serialNumberDecreaseButton->setEnabled(enabled && state.can_decrease != 0);
     serialNumberIncreaseButton->setEnabled(enabled && state.can_increase != 0);
     serialNumberCreateTextButton->setEnabled(enabled && state.can_create_text != 0);
-    serialNumberToolbar->setGeometry(
-        QRectF(state.left, state.top, state.width, state.height).toAlignedRect());
+    QRectF toolbar(state.left, state.top, state.width, state.height);
+    toolbar.moveCenter(projection.toWidget.map(toolbar.center()));
+    serialNumberToolbar->setGeometry(toolbar.toAlignedRect());
     serialNumberToolbar->raise();
     serialNumberToolbar->show();
 }
@@ -1065,7 +1077,7 @@ bool SnowCanvasWidget::setCanvasTool(SnowCanvasTool tool) {
 
 void SnowCanvasWidget::Impl::setCursorForLayer(SnowCanvasCursorLayer layer, const QCursor& cursor) {
     if (!symbolCursorBounds.isEmpty())
-        widget.update(symbolCursorBounds);
+        updateSurface(symbolCursorBounds);
     cursorController.setCursor(layer, cursor);
 }
 
@@ -1075,7 +1087,7 @@ void SnowCanvasWidget::setCursorForLayer(SnowCanvasCursorLayer layer, const QCur
 
 void SnowCanvasWidget::Impl::clearCursorForLayer(SnowCanvasCursorLayer layer) {
     if (!symbolCursorBounds.isEmpty())
-        widget.update(symbolCursorBounds);
+        updateSurface(symbolCursorBounds);
     if (layer == SnowCanvasCursorLayer::CanvasTool)
         showToolCursorWhilePassive = false;
     cursorController.clearCursor(layer);
@@ -1306,7 +1318,7 @@ bool SnowCanvasWidget::Impl::setCanvasWatermarkConfig(const SnowCanvasWatermarkC
                                                         engineConfig, separateUndoStep);
     });
     if (lifetime && !previousPreviewRegion.isEmpty()) {
-        widget.update(previousPreviewRegion);
+        updateSurface(previousPreviewRegion);
     }
     return applied;
 }
@@ -1342,7 +1354,7 @@ void SnowCanvasWidget::Impl::applyPendingWatermarkPreview() {
     pendingWatermarkPreview.reset();
     const QRegion changedRegion = watermarkViewRenderRegion();
     if (!changedRegion.isEmpty()) {
-        widget.update(changedRegion);
+        updateSurface(changedRegion);
     }
     if (!notifyStateChange(&SnowCanvasWidget::watermarkPreviewApplied)) {
         return;
@@ -1387,7 +1399,7 @@ bool SnowCanvasWidget::Impl::setCanvasSpotlightConfig(const SnowCanvasSpotlightC
             snow_canvas_types::toEngineSpotlightConfig(config));
     });
     if (applied && !previousPreviewRegion.isEmpty()) {
-        widget.update(repaintRegionForBackdropChange(previousPreviewRegion));
+        updateSurface(repaintRegionForBackdropChange(previousPreviewRegion));
     }
     return applied;
 }
@@ -1432,7 +1444,7 @@ void SnowCanvasWidget::Impl::applyPendingSpotlightPreview() {
     pendingSpotlightPreview.reset();
     const QRegion changedRegion = spotlightViewRenderRegion();
     if (!changedRegion.isEmpty()) {
-        widget.update(repaintRegionForBackdropChange(changedRegion));
+        updateSurface(repaintRegionForBackdropChange(changedRegion));
     }
     if (!notifyStateChange(&SnowCanvasWidget::spotlightPreviewApplied)) {
         return;
@@ -1450,7 +1462,7 @@ void SnowCanvasWidget::Impl::discardWatermarkPreview() {
     watermarkPreviewTimer.stop();
     watermarkPreviewScheduled = false;
     if (hadWatermarkPreview)
-        widget.update(watermarkViewRenderRegion());
+        updateSurface(watermarkViewRenderRegion());
 }
 
 void SnowCanvasWidget::Impl::discardEffectPreviews() {
@@ -1461,7 +1473,7 @@ void SnowCanvasWidget::Impl::discardEffectPreviews() {
     spotlightPreviewTimer.stop();
     spotlightPreviewScheduled = false;
     if (hadSpotlightPreview) {
-        widget.update(repaintRegionForBackdropChange(spotlightViewRenderRegion()));
+        updateSurface(repaintRegionForBackdropChange(spotlightViewRenderRegion()));
     }
 }
 
@@ -1644,7 +1656,8 @@ bool SnowCanvasWidget::Impl::confirmPendingMouseDrag() {
 
 bool SnowCanvasWidget::hasQuickSelectionTargetAt(const QPointF& viewPosition,
                                                  Qt::MouseButton button) const {
-    return m_impl->hasQuickSelectionTargetAt(viewPosition, button);
+    return m_impl->hasQuickSelectionTargetAt(m_impl->projection.toSurface.map(viewPosition),
+                                             button);
 }
 
 bool SnowCanvasWidget::Impl::hasQuickSelectionTargetAt(const QPointF& viewPosition,
@@ -1653,7 +1666,7 @@ bool SnowCanvasWidget::Impl::hasQuickSelectionTargetAt(const QPointF& viewPositi
         (button != Qt::LeftButton && button != Qt::RightButton)) {
         return false;
     }
-    const QPointF canvasPoint = canvasToViewTransform().inverted().map(viewPosition);
+    const QPointF canvasPoint = canvasToSurfaceTransform().inverted().map(viewPosition);
     SnowElementId id{};
     std::uint8_t hit = 0;
     return snow_viewport_hit_quick_selection(
@@ -1793,7 +1806,7 @@ void SnowCanvasWidget::finishViewportGesture() {
 
 void SnowCanvasWidget::updatePointerHover(const QPointF& viewPosition,
                                           Qt::KeyboardModifiers modifiers) {
-    m_impl->updatePointerHover(viewPosition, modifiers);
+    m_impl->updatePointerHover(m_impl->projection.toSurface.map(viewPosition), modifiers);
 }
 
 void SnowCanvasWidget::Impl::updatePointerHover(const QPointF& viewPosition,
@@ -1804,10 +1817,29 @@ void SnowCanvasWidget::Impl::updatePointerHover(const QPointF& viewPosition,
     std::uint8_t active = 0;
     if (snow_runtime_has_active_interaction(runtimeBinding.engine(), &active) != SNOW_OK || active)
         return;
-    const auto type = QRectF(widget.rect()).contains(viewPosition) ? SNOW_POINTER_EVENT_ENTER
+    const auto type = QRectF(surfaceRect()).contains(viewPosition) ? SNOW_POINTER_EVENT_ENTER
                                                                    : SNOW_POINTER_EVENT_LEAVE;
     processInput(snow_canvas_input::makePointerInput(viewPosition, Qt::NoButton, Qt::NoButton,
                                                      modifiers, type));
+}
+
+void SnowCanvasWidget::Impl::projectViewport(qreal degrees, QSize size, bool emitSignals) {
+    projection.configure(size, degrees);
+    textInteraction.setViewProjection(projection);
+    if (hasViewport())
+        snow_viewport_set_interaction_angle(runtimeBinding.engine(),
+                                            runtimeBinding.viewportHandle(),
+                                            -projection.rotationRadians());
+    setSurfaceSizeAndSync(projection.size, emitSignals);
+}
+
+void SnowCanvasWidget::setViewportRotation(qreal degrees) {
+    if (!std::isfinite(degrees) || m_impl->projection.degrees == degrees)
+        return;
+    const QPointer<SnowCanvasWidget> guard(this);
+    m_impl->projectViewport(degrees, size(), true);
+    if (guard)
+        update();
 }
 
 bool SnowCanvasWidget::setViewportCamera(double centerX, double centerY, double zoom) {
@@ -1820,15 +1852,15 @@ SnowCanvasDecorationRenderAreas SnowCanvasWidget::decorationRenderAreas() const 
 
 QRectF SnowCanvasWidget::Impl::decorationViewArea(const std::optional<QRectF>& area) const {
     if (!area)
-        return QRectF(widget.rect());
+        return QRectF(surfaceRect());
     const auto& cache = displayState.displayCache();
     if (area->isEmpty() || !displayCacheHasSynced(cache))
         return {};
-    return ::canvasToViewTransform(cache.sceneInfo()).mapRect(*area);
+    return ::canvasToSurfaceTransform(cache.sceneInfo()).mapRect(*area);
 }
 
 QRegion SnowCanvasWidget::Impl::watermarkViewRenderRegion() const {
-    return decorationViewArea(decorationAreas.watermark).toAlignedRect().intersected(widget.rect());
+    return decorationViewArea(decorationAreas.watermark).toAlignedRect().intersected(surfaceRect());
 }
 
 QRegion SnowCanvasWidget::Impl::spotlightViewRenderRegion() const {
@@ -1853,14 +1885,16 @@ SpotlightDisplayInfo SnowCanvasWidget::Impl::presentedSpotlight() const {
 }
 
 QRegion SnowCanvasWidget::repaintRegionForBackdropChange(const QRegion& damage) {
-    return m_impl->repaintRegionForBackdropChange(damage);
+    const auto& projection = m_impl->projection;
+    const auto surface = projection.surfaceDamage(damage);
+    return projection.damage(m_impl->repaintRegionForBackdropChange(surface)).intersected(rect());
 }
 
 SnowCanvasReferenceScene::SyncResult SnowCanvasWidget::Impl::syncReferenceScene() {
     if (installedCustomRenderer != nullptr) {
         if (const auto reference = installedCustomRenderer->filterRenderReference())
             return referenceScene.sync(runtimeBinding.engine(), *reference,
-                                       canvasToViewTransform());
+                                       canvasToSurfaceTransform());
     }
     return {};
 }
@@ -1872,10 +1906,10 @@ QRegion SnowCanvasWidget::Impl::repaintRegionForBackdropChange(
     auto sync = syncReferenceScene();
     sync.viewDamage +=
         sync.active
-            ? referenceScene.backdropDamage(damage, canvasToViewTransform(), originals)
+            ? referenceScene.backdropDamage(damage, canvasToSurfaceTransform(), originals)
             : snow_canvas_damage::backdropDamage(displayState.displayCache(),
                                                  widget.devicePixelRatioF(), damage, originals);
-    return sync.viewDamage.intersected(widget.rect());
+    return sync.viewDamage.intersected(surfaceRect());
 }
 
 void SnowCanvasWidget::Impl::setDecorationRenderAreas(SnowCanvasDecorationRenderAreas areas) {
@@ -1892,7 +1926,7 @@ void SnowCanvasWidget::Impl::setDecorationRenderAreas(SnowCanvasDecorationRender
     const auto previous = std::exchange(decorationAreas, areas);
     QRegion changed;
     if (watermarkChanged && watermarkEffectivelyVisible()) {
-        changed = decorationViewArea(previous.watermark).toAlignedRect().intersected(widget.rect());
+        changed = decorationViewArea(previous.watermark).toAlignedRect().intersected(surfaceRect());
         changed += watermarkViewRenderRegion();
     }
     if (spotlightChanged && snow_canvas_spotlight_renderer::isVisible(presentedSpotlight())) {
@@ -1908,7 +1942,7 @@ void SnowCanvasWidget::Impl::setDecorationRenderAreas(SnowCanvasDecorationRender
         }
     }
     if (!changed.isEmpty())
-        widget.update(changed);
+        updateSurface(changed);
 }
 
 void SnowCanvasWidget::setDecorationRenderAreas(const SnowCanvasDecorationRenderAreas& areas) {
@@ -1938,17 +1972,22 @@ void SnowCanvasWidget::setCustomRenderer(SnowCanvasCustomRenderer* renderer) {
     m_impl->setCustomRenderer(renderer);
 }
 
-QTransform SnowCanvasWidget::Impl::canvasToViewTransform() const {
+QTransform SnowCanvasWidget::Impl::canvasToSurfaceTransform() const {
     const SnowCanvasDisplayCache& cache = displayState.displayCache();
-    return displayCacheHasSynced(cache) ? ::canvasToViewTransform(cache.sceneInfo())
+    return displayCacheHasSynced(cache) ? ::canvasToSurfaceTransform(cache.sceneInfo())
                                         : QTransform(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
 }
 
-QTransform SnowCanvasWidget::canvasToViewTransform() const {
-    return m_impl->canvasToViewTransform();
+QTransform SnowCanvasWidget::viewToSurfaceTransform() const {
+    return m_impl->projection.toSurface;
 }
 
-QRect SnowCanvasWidget::Impl::viewRectForCanvasRect(const QRectF& canvasRect, int paddingPx) const {
+QTransform SnowCanvasWidget::canvasToViewTransform() const {
+    return m_impl->canvasToSurfaceTransform() * m_impl->projection.toWidget;
+}
+
+QRect SnowCanvasWidget::Impl::surfaceRectForCanvasRect(const QRectF& canvasRect,
+                                                       int paddingPx) const {
     const QRectF normalized = canvasRect.normalized();
     if (!normalized.isValid() || normalized.isEmpty()) {
         return {};
@@ -1959,11 +1998,12 @@ QRect SnowCanvasWidget::Impl::viewRectForCanvasRect(const QRectF& canvasRect, in
         return {};
     }
     return snow_canvas_render_geometry::alignedRectForBounds(
-        ::canvasToViewTransform(cache.sceneInfo()).mapRect(normalized), paddingPx);
+        ::canvasToSurfaceTransform(cache.sceneInfo()).mapRect(normalized), paddingPx);
 }
 
 QRect SnowCanvasWidget::viewRectForCanvasRect(const QRectF& canvasRect, int paddingPx) const {
-    return m_impl->viewRectForCanvasRect(canvasRect, paddingPx);
+    const auto bounds = m_impl->surfaceRectForCanvasRect(canvasRect, paddingPx);
+    return m_impl->projection.toWidget.mapRect(bounds);
 }
 
 void SnowCanvasWidget::Impl::detachRuntime() {
@@ -2001,7 +2041,7 @@ void SnowCanvasWidget::Impl::attachRuntime(SnowRuntime runtime) {
     distanceCreationPixelScale.reset();
     snapGuideTargets.reset();
     runtimeBinding.attachRuntime(runtime, displayState);
-    setSurfaceSizeAndSync(widget.size(), false);
+    projectViewport(projection.degrees, widget.size(), false);
     if (!lifetime) {
         return;
     }
@@ -2157,6 +2197,17 @@ bool SnowCanvasWidget::Impl::duplicateSelected(const QPointF& offset) {
 
 bool SnowCanvasWidget::duplicateSelected(const QPointF& offset) {
     return m_impl->duplicateSelected(offset);
+}
+
+QByteArray SnowCanvasWidget::serializeSelectedDrawTemplate() const {
+    return m_impl->serializeSelectedDrawTemplate();
+}
+
+QByteArray SnowCanvasWidget::Impl::serializeSelectedDrawTemplate() const {
+    if (!hasViewport())
+        return {};
+    return snow_canvas_commands::serializeSelectedDrawTemplate(runtimeBinding.engine(),
+                                                               runtimeBinding.viewportHandle());
 }
 
 bool SnowCanvasWidget::insertDrawTemplate(const QByteArray& payload, const QPointF& center) {
@@ -2361,7 +2412,7 @@ bool SnowCanvasWidget::Impl::prepareForEditingReset() {
     spotlightPreview.reset();
 
     if (!previewRegion.isEmpty())
-        widget.update(previewRegion);
+        updateSurface(previewRegion);
     resetCursorPointer();
     cursorController.discardToolOverride();
     inputHandler.syncPointerCapture(false);
@@ -2701,13 +2752,13 @@ void SnowCanvasWidget::Impl::syncAfterEngineMutation(bool emitSignals) {
         return;
     }
     const auto previousCameraZoom = displayState.displayCache().sceneInfo().camera_zoom;
-    const auto previousCameraCenter = canvasToViewTransform().map(QPointF());
+    const auto previousCameraCenter = canvasToSurfaceTransform().map(QPointF());
     const std::uint64_t previousSceneRevision =
         displayState.displayCache().patchCursor().scene_revision;
     SnowCanvasWidgetDisplayState::SyncResult result;
     if (hasViewport()) {
         result = displayState.sync(runtimeBinding.engine(), runtimeBinding.viewportHandle(),
-                                   widget.rect(), renderFont(), textInteraction.session());
+                                   surfaceRect(), renderFont(), textInteraction.session());
         if (result.changes)
             queueStateChanges(*result.changes, emitSignals);
     }
@@ -2720,14 +2771,14 @@ void SnowCanvasWidget::Impl::syncAfterEngineMutation(bool emitSignals) {
     if (cache.patchCursor().scene_revision != previousSceneRevision) {
         textPaintCache.prune(cache.sceneItems(), cache.sceneItemCount());
         if (previousCameraZoom != cache.sceneInfo().camera_zoom ||
-            previousCameraCenter != canvasToViewTransform().map(QPointF()))
+            previousCameraCenter != canvasToSurfaceTransform().map(QPointF()))
             noteTextInput(snow_canvas_text_render::PaintQuality::Transform);
         // Paint events can coalesce patches, so consume each patch's dirty region
         // before the next display-cache sync replaces it.
         snow_canvas_filter_tile_cache::invalidateRegion(
             &widget,
             snow_canvas_display::dirtyRectsToRegion(cache.sceneDirtyRects(),
-                                                    cache.sceneDirtyRectCount(), widget.rect()),
+                                                    cache.sceneDirtyRectCount(), surfaceRect()),
             widget.devicePixelRatioF());
     }
     // The live viewport owns overlays even when the reference image supplies the scene.
@@ -2736,12 +2787,12 @@ void SnowCanvasWidget::Impl::syncAfterEngineMutation(bool emitSignals) {
     if (!reference.active && !cache.spotlightDamage().isEmpty()) {
         repaint += snow_canvas_damage::backdropDamage(cache, widget.devicePixelRatioF(),
                                                       cache.spotlightDamage())
-                       .intersected(widget.rect());
+                       .intersected(surfaceRect());
     }
     if (result.changes && emitSignals && !publishPendingStateChanges()) {
         return;
     }
-    snow_canvas_widget_repaint::updateCoalesced(widget, repaint);
+    snow_canvas_widget_repaint::updateCoalesced(widget, projection.damage(repaint));
     refreshSerialNumberToolbar();
 }
 
@@ -3006,9 +3057,9 @@ std::optional<SnowCursorStyle> SnowCanvasWidget::Impl::updateSymbolCursor() {
     if (hasViewport() && interactionEnabled() && canvasContentIsVisible &&
         displayState.snapshot().tool.active_tool == SNOW_ACTIVE_TOOL_BRACKET &&
         !textInteraction.isActive() && !pointerButtonsDown && pointerInsideCanvas &&
-        cursorPointerPosition && QRectF(widget.rect()).contains(*cursorPointerPosition)) {
+        cursorPointerPosition && QRectF(surfaceRect()).contains(*cursorPointerPosition)) {
         const QPointF pos = *cursorPointerPosition;
-        const auto transform = canvasToViewTransform();
+        const auto transform = canvasToSurfaceTransform();
         SnowSymbolCursorPreview preview{};
         if (snow_viewport_get_symbol_cursor_preview(
                 runtimeBinding.engine(), runtimeBinding.viewportHandle(), pos.x(), pos.y(),
@@ -3040,7 +3091,7 @@ std::optional<SnowCursorStyle> SnowCanvasWidget::Impl::updateSymbolCursor() {
     const QRect bounds = path.isEmpty()
                              ? QRect{}
                              : path.boundingRect().adjusted(-pad, -pad, pad, pad).toAlignedRect();
-    widget.update(QRegion(symbolCursorBounds) | bounds);
+    updateSurface(QRegion(symbolCursorBounds) | bounds);
     symbolCursorPath = path;
     symbolCursorPen = pen;
     symbolCursorBounds = bounds;
@@ -3053,7 +3104,8 @@ void SnowCanvasWidget::Impl::refreshSerialNumberCursor() {
         cursorController.clearSerialNumberCursor();
         return;
     }
-    const QPointF position = cursorPointerPosition.value_or(widget.mapFromGlobal(QCursor::pos()));
+    const QPointF position = cursorPointerPosition.value_or(
+        projection.toSurface.map(widget.mapFromGlobal(QCursor::pos())));
     SnowCanvasSceneItem preview;
     const auto copyPreview = [](void* context, const SnowSceneDisplayItem* item) {
         *static_cast<SnowCanvasSceneItem*>(context) = *item;
@@ -3064,6 +3116,9 @@ void SnowCanvasWidget::Impl::refreshSerialNumberCursor() {
         cursorController.clearSerialNumberCursor();
         return;
     }
+    // The native cursor is painted outside the widget's projected painter.
+    // Cache the orientation the badge will have on screen.
+    preview.rotation += projection.rotationRadians();
     cursorController.stageSerialNumberCursor(preview, renderFont(),
                                              displayState.displayCache().sceneInfo().camera_zoom);
 }
@@ -3122,9 +3177,11 @@ void SnowCanvasWidget::Impl::paintEvent(QPaintEvent* event) {
     paint(painter, exposedRegion);
 }
 
-bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegion,
+bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& widgetRegion,
                                    SnowCanvasRenderContext::Purpose purpose) {
-    if (!hasExposedRect(exposedRegion, widget.rect())) {
+    const auto exposedRegion = projection.surfaceDamage(widgetRegion);
+    painter.setTransform(projection.toWidget, true);
+    if (!hasExposedRect(exposedRegion, surfaceRect())) {
         return false;
     }
 
@@ -3135,12 +3192,12 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
     painter.save();
     painter.setFont(renderFont());
     if (contentClip)
-        painter.setClipRect(::canvasToViewTransform(cache.sceneInfo()).mapRect(*contentClip),
+        painter.setClipRect(::canvasToSurfaceTransform(cache.sceneInfo()).mapRect(*contentClip),
                             Qt::IntersectClip);
     const auto clearBackground = [&] {
         if (canvasClearBackgroundEnabled)
             snow_canvas_renderer::clearSurface(
-                painter, widget.rect(), cache.sceneInfo().clear_color, installedCustomRenderer);
+                painter, surfaceRect(), cache.sceneInfo().clear_color, installedCustomRenderer);
     };
     bool complete = true;
     if (canvasContentIsVisible) {
@@ -3195,7 +3252,7 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
         if (result == RenderResult::NotUsed) {
             sceneRequest.filterTileContentKey = sceneCacheContentKey(
                 cache.sceneInfo(), installedCustomRenderer, canvasClearBackgroundEnabled,
-                painterDevicePixelRatio(painter, widget), widget.size(), purpose);
+                painterDevicePixelRatio(painter, widget), surfaceRect().size(), purpose);
             if (!hasFilter(sceneRequest.sceneItems, sceneRequest.sceneItemCount)) {
                 clearBackground();
                 renderBeforeCanvas(painter, tileContext);
@@ -3234,7 +3291,7 @@ bool SnowCanvasWidget::Impl::paint(QPainter& painter, const QRegion& exposedRegi
         textInteraction.renderEditorOverlay(painter, cache);
         if (!symbolCursorPath.isEmpty() && !cursorController.hasHostCursor()) {
             if (contentClip)
-                painter.setClipRect(canvasToViewTransform().mapRect(*contentClip),
+                painter.setClipRect(canvasToSurfaceTransform().mapRect(*contentClip),
                                     Qt::IntersectClip);
             painter.strokePath(symbolCursorPath, symbolCursorPen);
         }
@@ -3264,9 +3321,9 @@ SnowCanvasWidget::Impl::renderContext(QPainter& painter, const QRegion& exposedR
                                       SnowCanvasRenderContext::Purpose purpose) const {
     const SceneDisplayInfo& sceneInfo = displayState.displayCache().sceneInfo();
     return SnowCanvasRenderContext{
-        widget.rect(),
-        exposedRegion.intersected(widget.rect()),
-        ::canvasToViewTransform(sceneInfo),
+        surfaceRect(),
+        exposedRegion.intersected(surfaceRect()),
+        ::canvasToSurfaceTransform(sceneInfo),
         painterDevicePixelRatio(painter, widget),
         purpose,
     };
@@ -3366,7 +3423,7 @@ bool SnowCanvasWidget::eventFilter(QObject* watched, QEvent* event) {
 
 bool SnowCanvasWidget::Impl::canBeginPointerInteraction(const QMouseEvent& event) const {
     if (!contentClip ||
-        contentClip->contains(canvasToViewTransform().inverted().map(event.position()))) {
+        contentClip->contains(canvasToSurfaceTransform().inverted().map(event.position()))) {
         return true;
     }
     // Only existing editor affordances can own a press beyond the image.
@@ -3416,7 +3473,7 @@ bool SnowCanvasWidget::Impl::handleMousePress(QMouseEvent* event,
                                                                    event->modifiers()) &&
         selectionTarget != SelectionInteractionTarget::Handle &&
         hitsSelectedText(runtimeBinding.engine(), runtimeBinding.viewportHandle(),
-                         widget.canvasToViewTransform().inverted().map(event->position()));
+                         canvasToSurfaceTransform().inverted().map(event->position()));
     const snow_canvas_widget_pointer_flow::PressPlan plan =
         snow_canvas_widget_pointer_flow::planPress(snow_canvas_widget_pointer_flow::PressRequest{
             true,
@@ -3563,6 +3620,7 @@ void SnowCanvasWidget::setUnhandledMouseHandler(std::function<bool(QMouseEvent*)
 }
 
 void SnowCanvasWidget::mousePressEvent(QMouseEvent* event) {
+    SnowCanvasSurfaceMouseEvent mapped(event, m_impl->projection);
     const QPointer<SnowCanvasWidget> lifetime(this);
     if (m_impl->suppressTabletMouseEvent(event)) {
         return;
@@ -3655,7 +3713,7 @@ bool SnowCanvasWidget::Impl::handleMouseDoubleClick(QMouseEvent* event) {
         return false;
     }
     if (contentClip &&
-        !contentClip->contains(canvasToViewTransform().inverted().map(event->position()))) {
+        !contentClip->contains(canvasToSurfaceTransform().inverted().map(event->position()))) {
         // Outside the document, a double click may operate existing controls,
         // but must never enter the engine's blank-area creation path.
         return handleMousePress(event);
@@ -3690,6 +3748,7 @@ bool SnowCanvasWidget::Impl::handleMouseDoubleClick(QMouseEvent* event) {
 }
 
 void SnowCanvasWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    SnowCanvasSurfaceMouseEvent mapped(event, m_impl->projection);
     const QPointer<SnowCanvasWidget> lifetime(this);
     if (m_impl->suppressTabletMouseEvent(event)) {
         return;
@@ -3786,6 +3845,7 @@ void SnowCanvasWidget::Impl::flushLiveStrokeMoves() {
 }
 
 void SnowCanvasWidget::mouseMoveEvent(QMouseEvent* event) {
+    SnowCanvasSurfaceMouseEvent mapped(event, m_impl->projection);
     const QPointer<SnowCanvasWidget> lifetime(this);
     if (m_impl->suppressTabletMouseEvent(event)) {
         return;
@@ -3851,6 +3911,7 @@ bool SnowCanvasWidget::Impl::handleMouseRelease(QMouseEvent* event,
 }
 
 void SnowCanvasWidget::mouseReleaseEvent(QMouseEvent* event) {
+    SnowCanvasSurfaceMouseEvent mapped(event, m_impl->projection);
     const QPointer<SnowCanvasWidget> lifetime(this);
     if (m_impl->suppressTabletMouseEvent(event)) {
         return;
@@ -3925,11 +3986,13 @@ bool SnowCanvasWidget::Impl::handleTablet(QTabletEvent* event) {
                            : event->type() == QEvent::TabletPress   ? QEvent::MouseButtonPress
                            : event->type() == QEvent::TabletRelease ? QEvent::MouseButtonRelease
                                                                     : QEvent::MouseMove;
-    QMouseEvent mouse(mouseType, event->position(), event->globalPosition(),
-                      barrelButtonChange ? Qt::NoButton : event->button(), event->buttons(),
-                      event->modifiers(), event->pointingDevice());
+    QMouseEvent mouse(mouseType, projection.toSurface.map(event->position()),
+                      event->globalPosition(), barrelButtonChange ? Qt::NoButton : event->button(),
+                      event->buttons(), event->modifiers(), event->pointingDevice());
     mouse.setTimestamp(event->timestamp());
     SnowInputEvent input = snow_canvas_input::makePointerInput(*event, pointerType);
+    input.pointer.position_x = mouse.position().x();
+    input.pointer.position_y = mouse.position().y();
     if (barrelButtonChange) {
         input.pointer.button = SNOW_POINTER_BUTTON_NONE;
     }
@@ -3970,10 +4033,11 @@ bool SnowCanvasWidget::Impl::handleEnter(QEnterEvent* event) {
     if (event == nullptr || !interactionEnabled()) {
         return false;
     }
-    return dispatchInput(event,
-                         snow_canvas_input::makePointerInput(
-                             event->position(), Qt::NoButton, QGuiApplication::mouseButtons(),
-                             QGuiApplication::keyboardModifiers(), SNOW_POINTER_EVENT_ENTER));
+    return dispatchInput(
+        event, snow_canvas_input::makePointerInput(projection.toSurface.map(event->position()),
+                                                   Qt::NoButton, QGuiApplication::mouseButtons(),
+                                                   QGuiApplication::keyboardModifiers(),
+                                                   SNOW_POINTER_EVENT_ENTER));
 }
 
 void SnowCanvasWidget::enterEvent(QEnterEvent* event) {
@@ -3988,11 +4052,11 @@ bool SnowCanvasWidget::Impl::handleLeave(QEvent* event) {
     if (!interactionEnabled()) {
         return false;
     }
-    return dispatchInput(
-        event, snow_canvas_input::makePointerInput(widget.mapFromGlobal(QCursor::pos()),
-                                                   Qt::NoButton, QGuiApplication::mouseButtons(),
-                                                   QGuiApplication::keyboardModifiers(),
-                                                   SNOW_POINTER_EVENT_LEAVE));
+    return dispatchInput(event,
+                         snow_canvas_input::makePointerInput(
+                             projection.toSurface.map(widget.mapFromGlobal(QCursor::pos())),
+                             Qt::NoButton, QGuiApplication::mouseButtons(),
+                             QGuiApplication::keyboardModifiers(), SNOW_POINTER_EVENT_LEAVE));
 }
 
 void SnowCanvasWidget::leaveEvent(QEvent* event) {
@@ -4292,7 +4356,7 @@ SnowCanvasWidget::Impl::StylePreviewClearResult SnowCanvasWidget::Impl::clearSty
         draft && textInteraction.isActive()) {
         auto& session = textInteraction.session();
         const auto& scene = displayState.displayCache().sceneInfo();
-        widget.update(session.applyTextStyle(*draft, renderFont(), scene));
+        updateSurface(session.applyTextStyle(*draft, renderFont(), scene));
     }
     ScopedChangedViewportList changed;
     std::uint8_t targetCurrent = 0;
@@ -4495,6 +4559,9 @@ QVariant SnowCanvasWidget::Impl::inputMethodQuery(Qt::InputMethodQuery query) co
     }
     QVariant value = textInteraction.inputMethodQuery(query, displayState.displayCache());
     if (value.isValid()) {
+        if (projection.degrees != 0 &&
+            (query == Qt::ImCursorRectangle || query == Qt::ImAnchorRectangle))
+            return projection.toWidget.mapRect(value.toRectF());
         return value;
     }
     return widget.QWidget::inputMethodQuery(query);
@@ -4542,7 +4609,7 @@ void SnowCanvasWidget::focusOutEvent(QFocusEvent* event) {
 
 void SnowCanvasWidget::Impl::handleResize(const QSize& size) {
     snow_canvas_filter_tile_cache::invalidateNamespace(&widget);
-    setSurfaceSizeAndSync(size, true);
+    projectViewport(projection.degrees, size, true);
 }
 
 void SnowCanvasWidget::resizeEvent(QResizeEvent* event) {
@@ -4672,7 +4739,7 @@ void SnowCanvasWidget::setBaseImageSources(const QList<SnowCanvasBaseImageSource
 }
 
 void SnowCanvasWidget::updateBaseImageContent(const QRegion& damage) {
-    m_impl->updateBaseImageContent(damage);
+    m_impl->updateBaseImageContent(m_impl->projection.surfaceDamage(damage));
 }
 
 void SnowCanvasWidget::Impl::updateBaseImageContent(const QRegion& damage) {
@@ -4690,7 +4757,7 @@ void SnowCanvasWidget::Impl::updateBaseImageContent(const QRegion& damage) {
             installedCustomRenderer->baseImageSources());
         originals.insert(originals.end(), current.begin(), current.end());
     }
-    widget.update(repaintRegionForBackdropChange(damage, originals));
+    updateSurface(repaintRegionForBackdropChange(damage, originals));
 }
 
 void SnowCanvasWidget::setContentClip(std::optional<QRectF> canvasRect) {

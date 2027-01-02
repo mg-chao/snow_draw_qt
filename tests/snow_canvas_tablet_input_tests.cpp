@@ -91,7 +91,7 @@ void adapterPreservesAvailablePressureAndTimestamps() {
             "position-only synthetic input retains an unavailable timestamp");
 }
 
-void nativeStrokeCommitsOnceAndKeepsMouseUsable() {
+void nativeStrokeCommitsOnceAndKeepsMouseUsable(qreal rotation) {
     QPointingDevice pen(QStringLiteral("stroke tablet"), 44, QInputDevice::DeviceType::Stylus,
                         QPointingDevice::PointerType::Pen,
                         QInputDevice::Capability::Position | QInputDevice::Capability::Pressure, 1,
@@ -100,6 +100,7 @@ void nativeStrokeCommitsOnceAndKeepsMouseUsable() {
     SnowCanvasWidget canvas(runtime);
     require(canvas.hasTabletTracking(), "native tablet hover follows the brush endpoint cursor");
     canvas.resize(320, 240);
+    canvas.setViewportRotation(rotation);
     canvas.show();
     QApplication::processEvents();
     require(canvas.setCanvasTool(SnowCanvasTool::FreeDraw), "activate the tablet brush fixture");
@@ -301,7 +302,8 @@ void barrelButtonsPreserveTheOwnedTipStroke() {
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     adapterPreservesAvailablePressureAndTimestamps();
-    nativeStrokeCommitsOnceAndKeepsMouseUsable();
+    nativeStrokeCommitsOnceAndKeepsMouseUsable(0);
+    nativeStrokeCommitsOnceAndKeepsMouseUsable(45);
     stationaryEndpointFeedbackFollowsModifierKeys();
     unhandledToolsAndCancelledTabletStreamsKeepTheirExistingBehavior();
     barrelButtonsPreserveTheOwnedTipStroke();

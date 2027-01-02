@@ -1144,6 +1144,56 @@ QImage snowCanvasReorientImage(const QImage& image, SnowCanvasOrientation axes,
     return result;
 }
 
+namespace {
+bool nativePainterFormat(QImage::Format format) {
+    return format == QImage::Format_RGB32 || format == QImage::Format_ARGB32 ||
+           format == QImage::Format_ARGB32_Premultiplied || format == QImage::Format_RGBA8888 ||
+           format == QImage::Format_RGBA8888_Premultiplied;
+}
+
+bool rotationRowsCompatible(const QImage& image) {
+    // The direct painter uses a DPR-neutral view with Qt's default stride.
+    return image.devicePixelRatio() == 1 || image.bytesPerLine() == qsizetype(image.width()) * 4;
+}
+
+bool canPaintRotation(QSize input, QImage::Format format, QSize output, bool compatibleRows) {
+    const auto paintable = [](QSize size) {
+        return !size.isEmpty() && size.width() <= 32767 && size.height() <= 32767;
+    };
+    return nativePainterFormat(format) && compatibleRows && paintable(input) && paintable(output);
+}
+
+bool copiesTransformedPixels(qsizetype bytes) {
+    return bytes >= qsizetype(snow::memory::kMappedPixelBufferMinimum);
+}
+
+SnowCanvasRotationStorage rotationStorage(QSize input, QImage::Format format, QSize output,
+                                          bool compatibleRows) {
+    if (input.isEmpty() || format <= QImage::Format_Invalid || format >= QImage::NImageFormats)
+        return {};
+    // Transparent corners require alpha. Grayscale16 expands to four 16-bit
+    // channels. Other sub-32-bit formats fit in an ARGB32 raster.
+    auto storageFormat = format;
+    if (format == QImage::Format_Grayscale16)
+        storageFormat = QImage::Format_RGBA64;
+    else if (imageFormatInfo(format).depth < 32)
+        storageFormat = QImage::Format_ARGB32;
+    const auto bytes = snowCanvasImageStorageBytes(output, storageFormat);
+    const bool copy =
+        !canPaintRotation(input, format, output, compatibleRows) && copiesTransformedPixels(bytes);
+    return {bytes, copy ? bytes : 0};
+}
+} // namespace
+
+SnowCanvasRotationStorage snowCanvasRotationStorage(const QImage& input, QSize outputSize) {
+    return rotationStorage(input.size(), input.format(), outputSize, rotationRowsCompatible(input));
+}
+
+SnowCanvasRotationStorage snowCanvasRotationStorage(QSize inputSize, QImage::Format format,
+                                                    QSize outputSize) {
+    return rotationStorage(inputSize, format, outputSize, true);
+}
+
 QImage snowCanvasTransformImage(const QImage& image, const QTransform& transform,
                                 Qt::TransformationMode mode) {
     if (image.isNull() || transform.isIdentity())
@@ -1158,22 +1208,18 @@ QImage snowCanvasTransformImage(const QImage& image, const QTransform& transform
     const auto orthogonal = SnowCanvasOrientation::fromTransform(matrix);
     const bool scaleTransform = matrix.type() <= QTransform::TxScale;
     const bool reflection = matrix.determinant() < 0;
-    const bool nativePainterFormat = image.format() == QImage::Format_RGB32 ||
-                                     image.format() == QImage::Format_ARGB32 ||
-                                     image.format() == QImage::Format_ARGB32_Premultiplied ||
-                                     image.format() == QImage::Format_RGBA8888 ||
-                                     image.format() == QImage::Format_RGBA8888_Premultiplied;
     const bool integralOrigin =
         matrix.m31() == std::floor(matrix.m31()) && matrix.m32() == std::floor(matrix.m32());
-    if (!orthogonal && matrix.isAffine() && matrix.type() == QTransform::TxRotate &&
-        matrix.determinant() > 0 && nativePainterFormat && image.width() <= 32767 &&
-        image.height() <= 32767 &&
-        (image.devicePixelRatio() == 1 || image.bytesPerLine() == qsizetype(image.width()) * 4)) {
+    // Rotations expressed in a non-square pixel grid have type TxShear. They
+    // follow the same single-allocation paint path as square-pixel rotations.
+    if (!orthogonal && matrix.isAffine() && !scaleTransform && !reflection &&
+        matrix.isInvertible()) {
         // Qt paints ordinary arbitrary rotations itself. Its aligned polygon
         // bounds include fractional edges that ceil(width/height) would omit.
         const QPolygonF polygon(QRectF(0, 0, image.width(), image.height()));
         const QSize paintSize = matrix.map(polygon).boundingRect().toAlignedRect().size();
-        if (!paintSize.isEmpty() && paintSize.width() <= 32767 && paintSize.height() <= 32767) {
+        if (canPaintRotation(image.size(), image.format(), paintSize,
+                             rotationRowsCompatible(image))) {
             const auto format = image.format() == QImage::Format_RGB32
                                     ? QImage::Format_ARGB32_Premultiplied
                                     : image.format();
@@ -1209,12 +1255,12 @@ QImage snowCanvasTransformImage(const QImage& image, const QTransform& transform
         (reflection && mode == Qt::FastTransformation &&
          ((!scaleTransform && !image.hasAlphaChannel()) ||
           image.format() == QImage::Format_RGBA64)) ||
-        (reflection && !scaleTransform && mode == Qt::SmoothTransformation && !nativePainterFormat);
+        (reflection && !scaleTransform && mode == Qt::SmoothTransformation &&
+         !nativePainterFormat(image.format()));
     if (exactQtFallback) {
         QImage transformed = image.transformed(transform, mode);
-        return transformed.sizeInBytes() < qsizetype(snow::memory::kMappedPixelBufferMinimum)
-                   ? transformed
-                   : snowCanvasCopyImage(transformed);
+        return copiesTransformedPixels(transformed.sizeInBytes()) ? snowCanvasCopyImage(transformed)
+                                                                  : transformed;
     }
     if (orthogonal && reflection && scaleTransform && mode == Qt::SmoothTransformation &&
         qint64(image.width()) * image.height() >= (1 << 20)) {

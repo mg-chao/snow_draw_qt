@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QLineF>
 #include <QLineEdit>
 #include <QMouseEvent>
 
@@ -139,6 +140,44 @@ void inlineDistanceOpeningDragSelectsDigits() {
             }
         }
     }
+}
+
+void tiltedDistanceEditingKeepsTheCaretOnTheDigits() {
+    const auto caretCenter = [](qreal tilt, bool mirrored) {
+        SnowCanvasRuntime runtime;
+        SnowCanvasWidget canvas(runtime);
+        prepare(canvas);
+        canvas.setViewportRotation(tilt);
+        auto style = canvas.canvasStyleToolbarState().distanceStyle;
+        style.decimalPlaces = 3;
+        require(canvas.setCanvasDistanceStyle(style), "set tilted distance precision");
+        drag(canvas);
+        QPointF clickPoint(170, 180);
+        if (mirrored) {
+            auto edit = runtime.requestHostOrientation(1, SnowCanvasOrientation(0, true),
+                                                       QRectF(-300, -180, 600, 360));
+            require(edit.prepare() && runtime.applyHostProjection(edit, nullptr, {}, [] {}) ==
+                                          SnowCanvasImageEditResult::Applied,
+                    "mirror the tilted distance");
+            canvas.setViewportRotation(-tilt);
+            clickPoint.setX(canvas.width() - clickPoint.x());
+        }
+        click(canvas, clickPoint);
+        require(canvas.hasActiveTextEditing(), "clicking the tilted digits starts editing");
+        key(canvas, Qt::Key_Home);
+        const auto caret =
+            static_cast<QWidget&>(canvas).inputMethodQuery(Qt::ImCursorRectangle).toRectF();
+        require(!caret.isEmpty(), "the distance editor reports its caret to the input method");
+        auto center = caret.center();
+        if (mirrored)
+            center.setX(canvas.width() - center.x());
+        return center;
+    };
+    const auto reference = caretCenter(0, false);
+    for (const auto tilt : {-30, 45})
+        for (const bool mirrored : {false, true})
+            require(QLineF(reference, caretCenter(tilt, mirrored)).length() < 1.0,
+                    "the caret follows the numeric prefix in the tilted label");
 }
 
 void inlineDistanceValuesKeepTheirOwnerAndControls() {
@@ -796,6 +835,7 @@ int main(int argc, char** argv) {
     QApplication application(argc, argv);
     inlineDistanceOpeningDragSelectsDigits();
     inlineDistanceValuesKeepTheirOwnerAndControls();
+    tiltedDistanceEditingKeepsTheCaretOnTheDigits();
     inlineDistanceZoomInputAndLifecycle();
     inlineDistanceImePreeditIsPublishedWithoutCommitting();
     unchangedRoundedDistancePreservesCalibration();

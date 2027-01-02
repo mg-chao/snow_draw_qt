@@ -1,5 +1,6 @@
 #include "snow_draw_qt/snow_canvas_runtime.h"
 
+#include "snow_canvas_commands.h"
 #include "snow_canvas_export.h"
 #include "snow_canvas_runtime_access.h"
 #include "snow_canvas_runtime_session.h"
@@ -80,7 +81,8 @@ struct SnowCanvasRuntime::Impl {
     void syncChangedViewportIds(const std::vector<std::uint64_t>& changedViewportIds);
     void publishHostImage(SnowChangedViewportList changed,
                           const QList<SnowCanvasBaseImageSource>& sources,
-                          const std::function<void()>& installRaster);
+                          const std::function<void()>& installRaster,
+                          const SnowCanvasSmartEraseSnapshot* restore = nullptr);
     std::function<void()> documentChanged;
     quint64 observedRevision = 0;
     void observeDocument() {
@@ -165,7 +167,7 @@ QByteArray SnowCanvasRuntime::Impl::serializeSelectedDrawTemplate() const {
     if (!hasThreadAccess("serializeSelectedDrawTemplate")) {
         return {};
     }
-    return session.serializeSelectedDrawTemplate();
+    return snow_canvas_commands::serializeSelectedDrawTemplate(session.handle(), nullptr);
 }
 
 bool SnowCanvasRuntime::Impl::restoreDocumentSession(const QByteArray& payload) {
@@ -483,12 +485,15 @@ quint64 SnowCanvasRuntime::hostHistoryState(int direction) const {
 
 void SnowCanvasRuntime::Impl::publishHostImage(SnowChangedViewportList changed,
                                                const QList<SnowCanvasBaseImageSource>& sources,
-                                               const std::function<void()>& installRaster) {
+                                               const std::function<void()>& installRaster,
+                                               const SnowCanvasSmartEraseSnapshot* restore) {
     const auto publicationLifetime = observeLifetime();
     installRaster();
     if (publicationLifetime.expired())
         return;
-    smartErase().setSources(&owner, sources);
+    smartErase().setSources(&owner, sources, !restore);
+    if (restore)
+        smartErase().seedSnapshot(*restore);
     if (!publicationLifetime.expired())
         syncChangedViewports(changed);
 }
@@ -520,49 +525,57 @@ SnowCanvasRuntime::commitHostStripEdit(quint64 state, const SnowCanvasImageStrip
     return SnowCanvasImageEditResult::Applied;
 }
 
-SnowCanvasOrientationEdit SnowCanvasRuntime::requestHostOrientation(quint64 state,
-                                                                    SnowCanvasOrientation axes,
-                                                                    const QRectF& bounds) const {
-    SnowCanvasOrientationEdit edit;
-    SnowOrientationRequest request = nullptr;
+SnowCanvasProjectionEdit SnowCanvasRuntime::requestHostOrientation(quint64 state,
+                                                                   SnowCanvasOrientation axes,
+                                                                   const QRectF& bounds) const {
+    SnowCanvasProjectionEdit edit;
+    SnowProjectionRequest request = nullptr;
     if (isOwnerThread() &&
         snow_runtime_request_host_orientation(m_impl->handle(), state, axes.turns(),
                                               axes.mirrored(), bounds.left(), bounds.top(),
                                               bounds.right(), bounds.bottom(), &request) == SNOW_OK)
-        edit.m_request.reset(request, snow_orientation_request_destroy);
+        edit.m_request.reset(request, snow_projection_request_destroy);
     return edit;
 }
 
-SnowCanvasOrientationEdit SnowCanvasRuntime::requestOrientationHistory(bool redo,
-                                                                       quint64 destination) const {
-    SnowCanvasOrientationEdit edit;
-    SnowOrientationRequest request = nullptr;
-    if (isOwnerThread() && snow_runtime_request_orientation_history(
+SnowCanvasProjectionEdit SnowCanvasRuntime::requestHostRasterization(quint64 state) const {
+    SnowCanvasProjectionEdit edit;
+    SnowProjectionRequest request = nullptr;
+    if (isOwnerThread() &&
+        snow_runtime_request_host_rasterization(m_impl->handle(), state, &request) == SNOW_OK)
+        edit.m_request.reset(request, snow_projection_request_destroy);
+    return edit;
+}
+
+SnowCanvasProjectionEdit SnowCanvasRuntime::requestProjectionHistory(bool redo,
+                                                                     quint64 destination) const {
+    SnowCanvasProjectionEdit edit;
+    SnowProjectionRequest request = nullptr;
+    if (isOwnerThread() && snow_runtime_request_projection_history(
                                m_impl->handle(), redo ? 1 : -1, destination, &request) == SNOW_OK)
-        edit.m_request.reset(request, snow_orientation_request_destroy);
+        edit.m_request.reset(request, snow_projection_request_destroy);
     return edit;
 }
 
-bool SnowCanvasOrientationEdit::prepare() {
-    SnowPreparedOrientation prepared = nullptr;
-    if (!m_request || snow_orientation_prepare(m_request.get(), &prepared) != SNOW_OK)
+bool SnowCanvasProjectionEdit::prepare() {
+    SnowPreparedProjection prepared = nullptr;
+    if (!m_request || snow_projection_prepare(m_request.get(), &prepared) != SNOW_OK)
         return false;
-    m_prepared.reset(prepared, snow_prepared_orientation_destroy);
+    m_prepared.reset(prepared, snow_prepared_projection_destroy);
     m_request.reset();
     return true;
 }
 
-SnowCanvasImageEditResult
-SnowCanvasRuntime::applyHostOrientation(const SnowCanvasOrientationEdit& edit,
-                                        const QList<SnowCanvasBaseImageSource>& sources,
-                                        const std::function<void()>& installRaster) {
+SnowCanvasImageEditResult SnowCanvasRuntime::applyHostProjection(
+    const SnowCanvasProjectionEdit& edit, const SnowCanvasSmartEraseSnapshot* restore,
+    const QList<SnowCanvasBaseImageSource>& sources, const std::function<void()>& installRaster) {
     if (!isOwnerThread() || !installRaster || !edit.m_prepared)
         return SnowCanvasImageEditResult::Failed;
     ScopedChangedViewportList changed;
-    if (snow_runtime_apply_host_orientation(m_impl->handle(), edit.m_prepared.get(),
-                                            changed.outParam()) != SNOW_OK)
+    if (snow_runtime_apply_host_projection(m_impl->handle(), edit.m_prepared.get(),
+                                           changed.outParam()) != SNOW_OK)
         return SnowCanvasImageEditResult::Failed;
-    m_impl->publishHostImage(changed.get(), sources, installRaster);
+    m_impl->publishHostImage(changed.get(), sources, installRaster, restore);
     return SnowCanvasImageEditResult::Applied;
 }
 

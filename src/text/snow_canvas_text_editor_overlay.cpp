@@ -11,7 +11,6 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QVector>
-#include <QtMath>
 
 namespace snow_canvas_text_editor_overlay {
 namespace {
@@ -43,10 +42,7 @@ void renderSelection(QPainter& painter, const SnowSceneDisplayItem& item, const 
     const QColor highlight(0x33, 0x99, 0xff, 0x78);
 
     painter.save();
-    painter.translate(centerView);
-    painter.rotate(qRadiansToDegrees(item.rotation));
-    if (item.text_mirrored)
-        painter.scale(-1, 1);
+    painter.setTransform(text_layout::itemTransform(item, centerView), true);
     painter.setPen(Qt::NoPen);
     painter.setBrush(highlight);
     for (const auto& rect : documentRects)

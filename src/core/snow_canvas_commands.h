@@ -86,6 +86,7 @@ MutationResult deleteSelected(SnowRuntime runtime, SnowViewport viewport);
 MutationResult deleteAllElements(SnowRuntime runtime, SnowViewport viewport);
 MutationResult duplicateSelected(SnowRuntime runtime, SnowViewport viewport, double offsetX,
                                  double offsetY);
+QByteArray serializeSelectedDrawTemplate(SnowRuntime runtime, SnowViewport viewport);
 MutationResult insertDrawTemplate(SnowRuntime runtime, SnowViewport viewport,
                                   const QByteArray& payload, double centerX, double centerY);
 MutationResult reorderSelected(SnowRuntime runtime, SnowViewport viewport, std::uint32_t action);

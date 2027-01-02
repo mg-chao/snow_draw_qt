@@ -477,13 +477,18 @@ DocumentLayout createDocumentLayout(const SnowSceneDisplayItem& item, const QFon
     return layout;
 }
 
-QTransform documentToViewTransform(const SnowSceneDisplayItem& item, const QPointF& centerView,
-                                   const DocumentLayout& layout) {
+QTransform itemTransform(const SnowSceneDisplayItem& item, const QPointF& center) {
     QTransform transform;
-    transform.translate(centerView.x(), centerView.y());
+    transform.translate(center.x(), center.y());
     transform.rotate(item.rotation * kRadiansToDegrees);
     if (item.text_mirrored)
         transform.scale(-1, 1);
+    return transform;
+}
+
+QTransform documentToViewTransform(const SnowSceneDisplayItem& item, const QPointF& centerView,
+                                   const DocumentLayout& layout) {
+    auto transform = itemTransform(item, centerView);
     transform.translate(-layout.itemWidth / 2.0, -layout.itemHeight / 2.0 + layout.topOffset);
     transform.scale(layout.documentToViewScale(), layout.documentToViewScale());
     return transform;

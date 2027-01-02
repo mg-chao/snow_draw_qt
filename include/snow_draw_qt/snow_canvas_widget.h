@@ -143,6 +143,8 @@ class SnowCanvasWidget : public QWidget {
     // Clears all document elements and history, preserving viewports and creation styles.
     bool clearDocument();
     bool duplicateSelected(const QPointF& offset = QPointF(12.0, 12.0));
+    // Capture in visible axes so insertion into any view preserves the group's orientation.
+    QByteArray serializeSelectedDrawTemplate() const;
     bool insertDrawTemplate(const QByteArray& payload, const QPointF& center);
     bool reorderSelected(SnowCanvasSelectionOrder order);
     // Aligns or distributes the selected elements to their shared bounds as one
@@ -197,6 +199,8 @@ class SnowCanvasWidget : public QWidget {
     // Restore idle hover after the host consumed pointer events, before releasing its cursor.
     // View coordinates outside the widget clear hover. Active tool gestures keep ownership.
     void updatePointerHover(const QPointF& viewPosition, Qt::KeyboardModifiers modifiers);
+    // Rotate the whole view, including overlays and input, around its center.
+    void setViewportRotation(qreal degrees);
     bool setViewportCamera(double centerX, double centerY, double zoom);
     // Clips document pixels and limits new pointer gestures to the host image bounds.
     // Existing selection controls and inline editing remain usable outside the image.
@@ -219,6 +223,8 @@ class SnowCanvasWidget : public QWidget {
     // Expand widget-coordinate backdrop damage through the scene's filters.
     [[nodiscard]] QRegion repaintRegionForBackdropChange(const QRegion& damage);
     [[nodiscard]] QTransform canvasToViewTransform() const;
+    // The render surface can be larger than the widget during a rotated preview.
+    [[nodiscard]] QTransform viewToSurfaceTransform() const;
     // Paint the current viewport at physicalSize without editor overlays. Hosts receive
     // ContentSnapshot so they can omit presentation-only selection masks and borders.
     // Returns a null image if the scene could not be rendered completely.

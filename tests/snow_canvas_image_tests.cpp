@@ -846,6 +846,35 @@ void directRgba64ExpansionMatchesQt() {
     }
 }
 
+void rotationStorageCoversTemporaryCopies() {
+    constexpr auto argb = QImage::Format_ARGB32_Premultiplied;
+    const QSize source(400, 400);
+    const QSize output(512, 512);
+    const auto bytes = snowCanvasImageStorageBytes(output, argb);
+    require(bytes == qsizetype(snow::memory::kMappedPixelBufferMinimum),
+            "rotation fixture straddles the mapped allocation threshold");
+    const auto direct = snowCanvasRotationStorage(source, argb, output);
+    require(direct.outputBytes == bytes && direct.temporaryBytes == 0,
+            "direct rotations use one allocation");
+    for (const auto format : {QImage::Format_Grayscale8, QImage::Format_RGB888}) {
+        const auto small = snowCanvasRotationStorage(source, format, {511, 512});
+        const auto large = snowCanvasRotationStorage(source, format, output);
+        require(small.temporaryBytes == 0 && large.outputBytes == bytes &&
+                    large.temporaryBytes == bytes,
+                "only mapped Qt fallback results require a second allocation");
+    }
+    const auto wide = snowCanvasRotationStorage({32768, 8}, argb, {30000, 16000});
+    const auto tall = snowCanvasRotationStorage({30000, 16000}, argb, {32768, 18000});
+    require(wide.temporaryBytes > 0 && wide.temporaryBytes == wide.outputBytes &&
+                tall.temporaryBytes > 0 && tall.temporaryBytes == tall.outputBytes,
+            "both source and destination must fit the direct painter");
+    require(snowCanvasRotationStorage(
+                source, QImage::Format_RGBA64,
+                {std::numeric_limits<int>::max(), std::numeric_limits<int>::max()})
+                    .outputBytes == 0,
+            "overflowing projected storage is rejected without allocating pixels");
+}
+
 void arbitraryRotationsMatchQt() {
     const QImage fixture = alphaFixture(QSize(1031, 517));
     for (const auto format :
@@ -858,6 +887,7 @@ void arbitraryRotationsMatchQt() {
         for (const qreal dpr : {qreal{1}, qreal{1.25}}) {
             source.setDevicePixelRatio(dpr);
             for (const auto& transform : {QTransform().rotate(17), QTransform().rotate(89.5),
+                                          QTransform().scale(.5, 1).rotate(30).scale(2, 1),
                                           QTransform().translate(-0.25, 0.5).rotate(-33.25)})
                 for (const auto mode : {Qt::FastTransformation, Qt::SmoothTransformation})
                     requireEquivalent(
@@ -897,6 +927,9 @@ void arbitraryRotationsMatchQt() {
     readOnly.setColorSpace(fixture.colorSpace());
     for (const qreal dpr : {qreal{1}, qreal{1.25}}) {
         readOnly.setDevicePixelRatio(dpr);
+        const auto cost = snowCanvasRotationStorage(readOnly, fixture.size());
+        require(cost.temporaryBytes == (dpr == 1 ? 0 : cost.outputBytes),
+                "padded rows require the Qt rotation fallback only with a non-unit DPR");
         for (const auto mode : {Qt::FastTransformation, Qt::SmoothTransformation})
             requireEquivalent(
                 snowCanvasTransformImage(readOnly, rotation, mode),
@@ -1021,6 +1054,7 @@ int main() {
     smoothThumbnailsMatchQtAcrossSampleBoundaries();
     formatsAndAlphaBoundariesMatchQt();
     directRgba64ExpansionMatchesQt();
+    rotationStorageCoversTemporaryCopies();
     arbitraryRotationsMatchQt();
     chunkBoundariesAndConcurrencyMatchQt();
     return 0;

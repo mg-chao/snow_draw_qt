@@ -43,7 +43,7 @@ QPointF topAnchorForItem(const SnowSceneDisplayItem& item) {
 }
 
 QPointF topAnchorForCreationPoint(const SnowSceneDisplayItem& item, const QPointF& creationPoint) {
-    return QPointF(creationPoint.x(), creationPoint.y() - item.height / 2.0);
+    return creationPoint + rotatedOffset(item, QPointF(0, -item.height / 2.0));
 }
 
 QPointF centerForTopAnchor(const SnowSceneDisplayItem& item, const QPointF& anchor) {

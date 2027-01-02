@@ -1,6 +1,7 @@
 #include "snow_canvas_commands.h"
 
 #include <cmath>
+#include <limits>
 
 namespace snow_canvas_commands {
 namespace {
@@ -141,6 +142,27 @@ MutationResult duplicateSelected(SnowRuntime runtime, SnowViewport viewport, dou
         snow_viewport_duplicate_selected_ex(runtime, viewport, offsetX, offsetY,
                                             result.changedViewports.outParam()) == SNOW_OK;
     return result;
+}
+
+QByteArray serializeSelectedDrawTemplate(SnowRuntime runtime, SnowViewport viewport) {
+    if (runtime == nullptr) {
+        return {};
+    }
+    std::size_t size = 0;
+    if (snow_runtime_serialize_selected_draw_template(runtime, viewport, nullptr, 0, &size) !=
+            SNOW_OK ||
+        size == 0 || size > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return {};
+    }
+    QByteArray payload(static_cast<int>(size), Qt::Uninitialized);
+    std::size_t written = 0;
+    if (snow_runtime_serialize_selected_draw_template(
+            runtime, viewport, reinterpret_cast<std::uint8_t*>(payload.data()), size, &written) !=
+            SNOW_OK ||
+        written != size) {
+        return {};
+    }
+    return payload;
 }
 
 MutationResult insertDrawTemplate(SnowRuntime runtime, SnowViewport viewport,

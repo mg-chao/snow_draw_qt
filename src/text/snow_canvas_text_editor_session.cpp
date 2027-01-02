@@ -118,7 +118,10 @@ SnowCanvasSceneItem SnowCanvasTextEditorSession::editableItem(const QFont& baseF
     const auto measured =
         snow_canvas_text_layout::measureNaturalTextLayout(m_draft.displayText(), baseFont, item);
     const double width = qMax(1.0, measured.layout.width());
-    item.center_x += (width - item.width) / 2.0;
+    const auto label = snow_canvas_text_layout::itemTransform(item, {item.center_x, item.center_y});
+    const auto center = label.map(QPointF((width - item.width) / 2.0, 0.0));
+    item.center_x = center.x();
+    item.center_y = center.y();
     item.width = width;
     item.content_width = measured.content.width();
     snow_canvas_text::copyTextToSceneItem(item, m_draft.displayText());
@@ -594,7 +597,6 @@ void SnowCanvasTextEditorSession::updatePreviewLayout(const QFont& baseFont, boo
         m_previewItem.height = wrapped.layout.height();
         m_previewItem.content_width = wrapped.content.width();
         m_previewItem.content_height = wrapped.content.height();
-        m_previewItem.rotation = 0.0;
         m_previewItem.center_x = m_canvasAnchor.x();
         m_previewItem.center_y = m_canvasAnchor.y();
         return;

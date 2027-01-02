@@ -109,7 +109,7 @@ SnowCanvasWidgetTextInteraction::setTextEditingBounds(const std::optional<QRectF
     updateRegion += editingRegion(displayCache, baseFont);
     result = publishActiveDraftPresentation(runtime, viewport);
     updateRegion += resetCaretBlink(displayCache, baseFont);
-    snow_canvas_widget_repaint::updateCoalesced(m_widget, updateRegion);
+    snow_canvas_widget_repaint::updateCoalesced(m_widget, m_projection.damage(updateRegion));
     updateInputMethod();
     return result;
 }
@@ -337,7 +337,7 @@ SnowCanvasWidgetTextInteraction::StyleChangeResult SnowCanvasWidgetTextInteracti
         const SnowTextStyle patched =
             snow_canvas_text::patchedTextStyle(m_session.currentTextStyle(), style, properties);
         const QRegion updateRegion = applyEditorTextStyle(patched, displayCache, baseFont);
-        snow_canvas_widget_repaint::updateCoalesced(m_widget, updateRegion);
+        snow_canvas_widget_repaint::updateCoalesced(m_widget, m_projection.damage(updateRegion));
         snow_canvas_commands::MutationResult draftResult =
             publishActiveDraftPresentation(runtime, viewport);
         result.success = draftResult.success;
@@ -685,8 +685,9 @@ SnowCanvasWidgetTextInteraction::beginRequestedNewTextDraft(SnowRuntime runtime,
         requested == 0) {
         return result;
     }
-    const SnowTextElementInfo target = snow_canvas_text::newTextInfoAt(
+    SnowTextElementInfo target = snow_canvas_text::newTextInfoAt(
         viewToCanvasPoint(displayCache, viewPosition), m_renderFont(), newTextStyle);
+    target.rotation = -m_projection.rotationRadians();
     result.started =
         beginForElement(target, displayCache, viewPosition, &newTextStyle, true, runtime);
     if (result.started) {
@@ -800,7 +801,9 @@ SnowCanvasWidgetTextInteraction::commit(SnowRuntime runtime, SnowViewport viewpo
         commitResult.success = commitResult.success && cleared.success;
         if (commitResult.changedViewports.get() == nullptr)
             commitResult.changedViewports = std::move(cleared.changedViewports);
-        updateRegion = committedTextRegion(updateRegion, displayCache, m_widget.rect());
+        updateRegion = committedTextRegion(
+            updateRegion, displayCache,
+            m_projection.degrees == 0 ? m_widget.rect() : QRect(QPoint(), m_projection.size));
     } else if (edit.shouldCommit(hasViewport)) {
         const QByteArray utf8 = edit.text.toUtf8();
         snow_canvas_commands::MutationResult result = snow_canvas_commands::commitText(
@@ -831,7 +834,9 @@ SnowCanvasWidgetTextInteraction::commit(SnowRuntime runtime, SnowViewport viewpo
                 commitResult.changedViewports = std::move(clearResult.changedViewports);
             }
         }
-        updateRegion = committedTextRegion(updateRegion, displayCache, m_widget.rect());
+        updateRegion = committedTextRegion(
+            updateRegion, displayCache,
+            m_projection.degrees == 0 ? m_widget.rect() : QRect(QPoint(), m_projection.size));
     } else {
         snow_canvas_commands::MutationResult clearResult =
             clearActiveDraftPresentation(runtime, viewport);
@@ -845,7 +850,7 @@ SnowCanvasWidgetTextInteraction::commit(SnowRuntime runtime, SnowViewport viewpo
     if (refocusWidget) {
         m_widget.setFocus(Qt::OtherFocusReason);
     }
-    snow_canvas_widget_repaint::updateCoalesced(m_widget, updateRegion);
+    snow_canvas_widget_repaint::updateCoalesced(m_widget, m_projection.damage(updateRegion));
     return commitResult;
 }
 
@@ -887,7 +892,7 @@ SnowCanvasWidgetTextInteraction::cancel(SnowRuntime runtime, SnowViewport viewpo
     result.sessionEnded = true;
     resetInputMethod();
     m_widget.setFocus(Qt::OtherFocusReason);
-    snow_canvas_widget_repaint::updateCoalesced(m_widget, updateRegion);
+    snow_canvas_widget_repaint::updateCoalesced(m_widget, m_projection.damage(updateRegion));
     return result;
 }
 
@@ -1002,10 +1007,10 @@ SnowCanvasWidgetTextInteraction::EditorEventResult SnowCanvasWidgetTextInteracti
         QRegion updateRegion = beforeRegion;
         updateRegion += editingRegion(displayCache, baseFont);
         updateRegion += caretResetRegion;
-        snow_canvas_widget_repaint::updateCoalesced(m_widget, updateRegion);
+        snow_canvas_widget_repaint::updateCoalesced(m_widget, m_projection.damage(updateRegion));
         updateInputMethod();
     } else {
-        snow_canvas_widget_repaint::updateClipped(m_widget, caretResetRegion);
+        snow_canvas_widget_repaint::updateClipped(m_widget, m_projection.damage(caretResetRegion));
     }
     return result;
 }
@@ -1039,10 +1044,10 @@ SnowCanvasWidgetTextInteraction::handleInputMethodEvent(
             publishActiveDraftPresentation(runtime, viewport);
         result.changedViewports = std::move(draftResult.changedViewports);
         updateRegion += caretResetRegion;
-        snow_canvas_widget_repaint::updateCoalesced(m_widget, updateRegion);
+        snow_canvas_widget_repaint::updateCoalesced(m_widget, m_projection.damage(updateRegion));
         updateInputMethod();
     } else {
-        snow_canvas_widget_repaint::updateClipped(m_widget, caretResetRegion);
+        snow_canvas_widget_repaint::updateClipped(m_widget, m_projection.damage(caretResetRegion));
     }
     if (event != nullptr) {
         event->accept();
@@ -1079,7 +1084,7 @@ QRegion SnowCanvasWidgetTextInteraction::setCursorFromViewPosition(
         updateRegion = {};
     }
     updateRegion += caretResetRegion;
-    snow_canvas_widget_repaint::updateCoalesced(m_widget, updateRegion);
+    snow_canvas_widget_repaint::updateCoalesced(m_widget, m_projection.damage(updateRegion));
     updateInputMethod();
     return updateRegion;
 }
@@ -1151,7 +1156,7 @@ bool SnowCanvasWidgetTextInteraction::attachEditor(const SnowCanvasDisplayCache&
     updateRegion += resetCaretBlink(displayCache, baseFont);
 
     m_widget.setFocus(Qt::MouseFocusReason);
-    snow_canvas_widget_repaint::updateCoalesced(m_widget, updateRegion);
+    snow_canvas_widget_repaint::updateCoalesced(m_widget, m_projection.damage(updateRegion));
     updateInputMethod();
     return true;
 }
@@ -1201,7 +1206,8 @@ void SnowCanvasWidgetTextInteraction::setCaretFlashTime(int flashTimeMs) {
         m_caretBlinkTimer.stop();
     }
     if (needsRepaint) {
-        snow_canvas_widget_repaint::updateClipped(m_widget, m_caretUpdateRegion);
+        snow_canvas_widget_repaint::updateClipped(m_widget,
+                                                  m_projection.damage(m_caretUpdateRegion));
     }
 }
 
@@ -1218,5 +1224,5 @@ void SnowCanvasWidgetTextInteraction::handleCaretBlinkTimeout() {
     }
 
     m_caretVisible = !m_caretVisible;
-    snow_canvas_widget_repaint::updateClipped(m_widget, m_caretUpdateRegion);
+    snow_canvas_widget_repaint::updateClipped(m_widget, m_projection.damage(m_caretUpdateRegion));
 }

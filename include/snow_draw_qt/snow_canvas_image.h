@@ -72,6 +72,18 @@
 [[nodiscard]] QImage snowCanvasReorientImage(const QImage& image, SnowCanvasOrientation axes,
                                              const std::function<bool()>& cancelled = {});
 
+// Pixel allocations for a non-quarter-turn rotation, excluding the input. The
+// size/format overload plans for a packed source that has yet to be rendered.
+// A zero output cost means the requested storage is not representable.
+struct SnowCanvasRotationStorage {
+    qsizetype outputBytes = 0;
+    qsizetype temporaryBytes = 0;
+};
+[[nodiscard]] SnowCanvasRotationStorage snowCanvasRotationStorage(const QImage& input,
+                                                                  QSize outputSize);
+[[nodiscard]] SnowCanvasRotationStorage
+snowCanvasRotationStorage(QSize inputSize, QImage::Format format, QSize outputSize);
+
 // Quarter-turn rotations use tiled pixel copies into their final storage.
 // Large smooth flips use bounded conversion chunks to retain Qt's alpha rounding.
 // Common arbitrary 32-bit rotations paint directly into their final storage.

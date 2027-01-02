@@ -1053,10 +1053,7 @@ void drawTextItem(QPainter& painter, const SceneDisplayInfo& displayInfo,
     }
 
     painter.save();
-    painter.translate(center);
-    painter.rotate(item.rotation * kRadiansToDegrees);
-    if (item.text_mirrored)
-        painter.scale(-1, 1);
+    painter.setTransform(text_layout::itemTransform(item, center), true);
     painter.setOpacity(qBound(0.0, item.opacity, 1.0));
 
     const QRectF localRect(-width / 2.0, -height / 2.0, width, height);

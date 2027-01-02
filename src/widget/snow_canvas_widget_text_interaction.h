@@ -1,6 +1,7 @@
 #pragma once
 
 #include "snow_canvas_commands.h"
+#include "snow_canvas_view_projection.h"
 #include "snow_canvas_display_cache.h"
 #include "snow_canvas_ffi_handles.h"
 #include "snow_canvas_text_editor_session.h"
@@ -78,6 +79,9 @@ class SnowCanvasWidgetTextInteraction final {
 
     SnowCanvasWidgetTextInteraction(QWidget& widget, SnowCanvasCursorController& cursorController,
                                     std::function<QFont()> renderFont);
+    void setViewProjection(const SnowCanvasViewProjection& projection) {
+        m_projection = projection;
+    }
     void invalidateTextMetrics();
     void resetDocumentRetainedState();
     snow_canvas_commands::MutationResult refreshActiveDraftMetrics(SnowRuntime runtime,
@@ -198,6 +202,7 @@ class SnowCanvasWidgetTextInteraction final {
     void stopCaretBlink();
     void handleCaretBlinkTimeout();
 
+    SnowCanvasViewProjection m_projection;
     QWidget& m_widget;
     SnowCanvasCursorController& m_cursorController;
     std::function<QFont()> m_renderFont;

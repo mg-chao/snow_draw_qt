@@ -31,19 +31,19 @@ struct SnowCanvasImageStripEdit {
     QRectF imageBoundsAfter;
 };
 
-struct SnowOrientationRequestImpl;
-struct SnowPreparedOrientationImpl;
+struct SnowProjectionRequestImpl;
+struct SnowPreparedProjectionImpl;
 
 // Detached work. A worker can prepare a private copy even after its runtime
 // has closed. Only the requesting runtime can publish a prepared result, once.
-class SnowCanvasOrientationEdit final {
+class SnowCanvasProjectionEdit final {
   public:
     bool prepare();
 
   private:
     friend class SnowCanvasRuntime;
-    std::shared_ptr<SnowOrientationRequestImpl> m_request;
-    std::shared_ptr<SnowPreparedOrientationImpl> m_prepared;
+    std::shared_ptr<SnowProjectionRequestImpl> m_request;
+    std::shared_ptr<SnowPreparedProjectionImpl> m_prepared;
 };
 
 class SnowCanvasRuntime {
@@ -83,6 +83,7 @@ class SnowCanvasRuntime {
     QByteArray documentCheckpoint() const;
     // Digest of documentCheckpoint(). Hosts combine this with the identity of their pixels.
     QByteArray documentFingerprint() const;
+    // Capture in document axes for headless operations. Projected views capture via the widget.
     QByteArray serializeSelectedDrawTemplate() const;
     QJsonArray selectedElementIds() const;
     bool restoreDocumentSession(const QByteArray& payload);
@@ -111,12 +112,14 @@ class SnowCanvasRuntime {
                                                   const SnowCanvasImageStripEdit& edit,
                                                   const QList<SnowCanvasBaseImageSource>& sources,
                                                   const std::function<void()>& installRaster);
-    SnowCanvasOrientationEdit requestHostOrientation(quint64 state, SnowCanvasOrientation axes,
-                                                     const QRectF& bounds) const;
-    SnowCanvasOrientationEdit requestOrientationHistory(bool redo, quint64 destination) const;
-    SnowCanvasImageEditResult applyHostOrientation(const SnowCanvasOrientationEdit& edit,
-                                                   const QList<SnowCanvasBaseImageSource>& sources,
-                                                   const std::function<void()>& installRaster);
+    SnowCanvasProjectionEdit requestHostOrientation(quint64 state, SnowCanvasOrientation axes,
+                                                    const QRectF& bounds) const;
+    SnowCanvasProjectionEdit requestHostRasterization(quint64 state) const;
+    SnowCanvasProjectionEdit requestProjectionHistory(bool redo, quint64 destination) const;
+    SnowCanvasImageEditResult applyHostProjection(const SnowCanvasProjectionEdit& edit,
+                                                  const SnowCanvasSmartEraseSnapshot* restore,
+                                                  const QList<SnowCanvasBaseImageSource>& sources,
+                                                  const std::function<void()>& installRaster);
     bool travelHostStripHistory(bool redo, quint64 destination,
                                 const QList<SnowCanvasBaseImageSource>& sources,
                                 const std::function<void()>& installRaster);
